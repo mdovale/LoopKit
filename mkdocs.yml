@@ -1,0 +1,45 @@
+site_name: LoopKit
+site_description: A Python library for modeling, analyzing, and simulating feedback control loops.
+site_url: https://mdovale.github.io/LoopKit/
+repo_url: https://github.com/mdovale/LoopKit
+repo_name: mdovale/LoopKit
+docs_dir: docs
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.expand
+    - toc.follow
+    - content.code.copy
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+nav:
+  - Home: index.md
+  - Reference:
+      - Overview: reference/index.md
+      - Component: reference/component.md
+      - Loop: reference/loop.md
+      - Filters: reference/filters.md
+      - Controllers: reference/controllers.md
+      - Gains and delay: reference/gains-and-delay.md
+      - Rate transitions: reference/rate.md
+      - Actuators: reference/actuators.md
+      - PLL blocks: reference/pll-components.md
+      - Phase-locked loop: reference/pll.md
+      - Laser locks: reference/laser-locks.md
+      - Loop math: reference/loopmath.md
+      - Dimension: reference/dimension.md
+      - DSP helpers: reference/dsp.md
+      - Simulation: reference/simulation.md
+      - Plotting: reference/plotting.md
+      - Vector fitting: reference/vector-fitting.md
+      - Utilities: reference/utilities.md
+validation:
+  links:
+    not_found: warn
+    absolute_links: ignore
+    unrecognized_links: warn
+    anchors: warn

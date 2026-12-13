@@ -3,6 +3,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/loopkit)](https://pypi.org/project/loopkit/)
 [![tests](https://github.com/mdovale/LoopKit/actions/workflows/tests.yml/badge.svg)](https://github.com/mdovale/LoopKit/actions/workflows/tests.yml)
+[![docs](https://github.com/mdovale/LoopKit/actions/workflows/docs.yml/badge.svg)](https://mdovale.github.io/LoopKit/)
 
 A Python library for modeling, analyzing, and simulating feedback control loops, with a focus on scientific and engineering applications such as laser locking, electronics, and precision instrumentation.
 
@@ -125,7 +126,7 @@ from loopkit.loops import PLL, MokuLaserLock, NPROLaserLock
 
 ## 📚 Documentation
 
-In-depth API documentation, tutorials, and example notebooks coming soon.
+Documentation: <https://mdovale.github.io/LoopKit/>.
 
 ---
 
