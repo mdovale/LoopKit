@@ -2,6 +2,7 @@
 # loopkit
 
 [![PyPI](https://img.shields.io/pypi/v/loopkit)](https://pypi.org/project/loopkit/)
+[![tests](https://github.com/mdovale/LoopKit/actions/workflows/tests.yml/badge.svg)](https://github.com/mdovale/LoopKit/actions/workflows/tests.yml)
 
 A Python library for modeling, analyzing, and simulating feedback control loops, with a focus on scientific and engineering applications such as laser locking, electronics, and precision instrumentation.
 
