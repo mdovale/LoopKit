@@ -96,6 +96,9 @@ Thumbs.db
 *.out
 *.toc
 
+# MkDocs
+/site/
+
 # Some outputs
 *.pdf
 *.png
