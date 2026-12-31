@@ -26,6 +26,7 @@ nav:
       - Overview: reference/index.md
       - Component: reference/component.md
       - Loop: reference/loop.md
+      - Noise budget: reference/budget.md
       - Filters: reference/filters.md
       - Controllers: reference/controllers.md
       - Gains and delay: reference/gains-and-delay.md
