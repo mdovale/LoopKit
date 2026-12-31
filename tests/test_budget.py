@@ -1,7 +1,9 @@
 """Unit tests for loopkit.budget."""
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from matplotlib.axes import Axes
 
 from loopkit.budget import NoiseBudget, NoiseSource
 from loopkit.component import Component
@@ -19,6 +21,19 @@ def _demo_loop():
     plant = Component("Plant", SPS, nume=[1.0], deno=[1.0])
     sensor = Component("PD", SPS, nume=[2.0], deno=[1.0])
     return LOOP(SPS, [plant, sensor], name="BudgetLoop")
+
+
+def _two_source_budget():
+    budget = NoiseBudget(_demo_loop(), f=F, observe="PD", output="closed")
+    budget.add(
+        NoiseSource(
+            "laser frequency", F, np.full(F.shape, 3e-3), inject="Plant", unit="Hz"
+        )
+    )
+    budget.add(
+        NoiseSource("sensor noise", F, np.full(F.shape, 4e-3), inject="PD", unit="Hz")
+    )
+    return budget
 
 
 def test_noise_source_stores_fields():
@@ -303,3 +318,52 @@ def test_single_source_wraparound_path_matches_loop_propagation():
     budget.add(NoiseSource("sensor noise", F, ASD, inject="PD", unit="Hz"))
     np.testing.assert_allclose(budget.total_asd(), expected)
     assert budget.unit == expected_unit
+
+
+def test_plot_returns_axes_with_sources_and_total():
+    """plot() draws each contribution and the total on log-log axes."""
+    budget = _two_source_budget()
+    ax = budget.plot()
+    try:
+        assert isinstance(ax, Axes)
+        assert ax.get_xscale() == "log"
+        assert ax.get_yscale() == "log"
+        labels = [line.get_label() for line in ax.get_lines()]
+        assert labels == ["laser frequency", "sensor noise", "total"]
+        contrib = budget.contributions()
+        np.testing.assert_allclose(
+            ax.get_lines()[0].get_ydata(), contrib["laser frequency"]
+        )
+        np.testing.assert_allclose(
+            ax.get_lines()[1].get_ydata(), contrib["sensor noise"]
+        )
+        np.testing.assert_allclose(ax.get_lines()[2].get_ydata(), budget.total_asd())
+        np.testing.assert_allclose(ax.get_lines()[0].get_xdata(), budget.f)
+        assert ax.get_xlabel() == "Frequency (Hz)"
+        assert "Hz/sqrt(Hz)" in ax.get_ylabel()
+        legend = ax.get_legend()
+        assert legend is not None
+        legend_labels = [text.get_text() for text in legend.get_texts()]
+        assert legend_labels == ["laser frequency", "sensor noise", "total"]
+    finally:
+        plt.close(ax.figure)
+
+
+def test_plot_draws_on_given_axes():
+    """An existing axes is reused and returned."""
+    budget = _two_source_budget()
+    fig, ax = plt.subplots()
+    try:
+        returned = budget.plot(ax=ax, title="Budget")
+        assert returned is ax
+        assert ax.get_title() == "Budget"
+        assert len(ax.get_lines()) == 3
+    finally:
+        plt.close(fig)
+
+
+def test_plot_empty_budget_raises():
+    """Plotting a budget with no sources raises ValueError."""
+    budget = NoiseBudget(_demo_loop(), f=F, observe="PD")
+    with pytest.raises(ValueError, match="no sources"):
+        budget.plot()
