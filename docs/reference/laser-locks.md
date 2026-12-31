@@ -146,7 +146,7 @@ Temperature order: `Fpll`, `Fgain1`, `Fctrl1`, `Fgain2`, `Fctrl2`, `Kdac`, `temp
 
 Shared component objects are copied across the two loops through callbacks, and `Gf` is rebuilt when either side changes.
 
-`noise_propagation_asd(f, asd, unit=None, ...)` multiplies `asd` by `|1 / (1 + Gf(f))|`. The return is `(asd_prop, unit, bode, rms)`. `unit` defaults to dimensionless and is returned unchanged. `bode["phase"]` is in radians. `rms` integrates over `(0, inf)`. The arguments `_from`, `_to`, `view`, and `isTF` are accepted and ignored. Passing `_from` or `_to` raises `DeprecationWarning`; LoopKit 2.0 will honor those path arguments. See [Deprecations](../deprecations.md).
+`noise_propagation_asd(f, asd, unit=None, ...)` multiplies `asd` by `|1 / (1 + Gf(f))|` when `_from` and `_to` are omitted. The return is `(asd_prop, unit, bode, rms)`. `unit` defaults to dimensionless and is returned unchanged. `bode["phase"]` is in radians. `rms` integrates over `(0, inf)`. Passing `_from` or `_to` selects that path on the PZT loop or the temperature loop and matches `LOOP.noise_propagation_asd` on that loop. Nodes that exist on both loops follow the PZT loop. See [Deprecations](../deprecations.md).
 
 ## Example
 
