@@ -129,44 +129,36 @@ def _gain_scale_warnings(caught):
     ]
 
 
-class TestImplicitGainScaleDeprecation:
-    """Omitting gain_scale warns and keeps the log2 result."""
+class TestGainScaleDefault:
+    """Omitting gain_scale uses linear gains and raises no warning."""
 
-    def test_pi_omitted_gain_scale_warns_and_matches_log2(self):
-        with pytest.warns(DeprecationWarning, match="gain_scale='log2'"):
-            implicit = PIControllerComponent("PI", sps=SPS, Kp=4, Ki=2)
-        explicit = PIControllerComponent(
+    def test_pi_omitted_gain_scale_is_linear(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            pi = PIControllerComponent("PI", sps=SPS, Kp=4, Ki=2)
+        assert _gain_scale_warnings(caught) == []
+        assert pi.gain_scale == "linear"
+        assert pi.Kp == pytest.approx(4.0)
+        assert pi.Ki == pytest.approx(2.0)
+
+    def test_explicit_log2_still_works(self):
+        pi = PIControllerComponent(
             "PI", sps=SPS, Kp=4, Ki=2, gain_scale="log2"
         )
-        assert implicit.gain_scale == "log2"
-        assert implicit.Kp == pytest.approx(explicit.Kp)
-        assert implicit.Ki == pytest.approx(explicit.Ki)
-        np.testing.assert_array_almost_equal(implicit.nume, explicit.nume)
-        np.testing.assert_array_almost_equal(implicit.deno, explicit.deno)
-
-    def test_double_integrator_omitted_gain_scale_warns_and_matches_log2(self):
-        extrapolate = (False, 1e2)
-        with pytest.warns(DeprecationWarning, match="LoopKit 2.0 will default"):
-            implicit = DoubleIntegratorComponent(
-                "II", SPS, Ki=3, Kii=1, extrapolate=extrapolate
-            )
-        explicit = DoubleIntegratorComponent(
-            "II", SPS, Ki=3, Kii=1, extrapolate=extrapolate, gain_scale="log2"
+        ii = DoubleIntegratorComponent(
+            "II", SPS, Ki=3, Kii=1, extrapolate=(False, 1e2), gain_scale="log2"
         )
-        assert implicit.Ki == pytest.approx(8.0)
-        assert implicit.Kii == pytest.approx(2.0)
-        np.testing.assert_array_almost_equal(implicit.nume, explicit.nume)
-        np.testing.assert_array_almost_equal(implicit.deno, explicit.deno)
-
-    def test_pii_omitted_gain_scale_warns_and_matches_log2(self):
-        with pytest.warns(DeprecationWarning, match="direct gain values"):
-            implicit = PIIControllerComponent("PII", SPS, Kp=3, Ki=1, Kii=0)
-        explicit = PIIControllerComponent(
+        pii = PIIControllerComponent(
             "PII", SPS, Kp=3, Ki=1, Kii=0, gain_scale="log2"
         )
-        assert implicit.Kp == pytest.approx(8.0)
-        np.testing.assert_array_almost_equal(implicit.nume, explicit.nume)
-        np.testing.assert_array_almost_equal(implicit.deno, explicit.deno)
+        assert pi.gain_scale == "log2"
+        assert pi.Kp == pytest.approx(16.0)
+        assert pi.Ki == pytest.approx(4.0)
+        assert ii.Ki == pytest.approx(8.0)
+        assert ii.Kii == pytest.approx(2.0)
+        assert pii.Kp == pytest.approx(8.0)
+        assert pii.Ki == pytest.approx(2.0)
+        assert pii.Kii == pytest.approx(1.0)
 
     def test_explicit_gain_scale_raises_no_warning(self):
         with warnings.catch_warnings(record=True) as caught:
@@ -199,15 +191,12 @@ class TestImplicitGainScaleDeprecation:
         assert pii.Ki == pytest.approx(2.0)
         assert pii.Kii == pytest.approx(1.0)
 
-    def test_deepcopy_does_not_warn_after_implicit_construction(self):
-        with pytest.warns(DeprecationWarning, match="gain_scale"):
-            pi = PIControllerComponent("PI", sps=SPS, Kp=4, Ki=2)
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always", DeprecationWarning)
-            copied = copy.deepcopy(pi)
-        assert _gain_scale_warnings(caught) == []
-        assert copied.gain_scale == "log2"
+    def test_deepcopy_preserves_linear_default(self):
+        pi = PIControllerComponent("PI", sps=SPS, Kp=4, Ki=2)
+        copied = copy.deepcopy(pi)
+        assert copied.gain_scale == "linear"
         assert copied.Kp == pytest.approx(pi.Kp)
+        assert copied.Ki == pytest.approx(pi.Ki)
 
     def test_builtin_loops_do_not_warn_about_gain_scale(self):
         with warnings.catch_warnings(record=True) as caught:
