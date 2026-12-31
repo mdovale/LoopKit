@@ -4,7 +4,13 @@ import numpy as np
 import pytest
 
 from loopkit.component import Component
-from loopkit.components import IIRFilterComponent, iir_from_sos
+from loopkit.components import (
+    IIRFilterComponent,
+    iir_from_sos,
+    quantize_sos,
+    sos_quantization_error,
+)
+from loopkit.loop import LOOP
 
 
 # -----------------------------------------------------------------------------
@@ -182,3 +188,130 @@ class TestIIRFilterComponent:
         mag_after, _ = iir.bode([1e3], dB=True)
         # Gain should halve -> -6 dB
         assert mag_after[0] == pytest.approx(mag_before[0] - 6.0, rel=0.01)
+
+
+# Normalized floating SOS of sosScaled26. b1 = 2 needs two integer
+# magnitude bits, so a signed word uses fractional_bits = word_length - 3.
+SOS_FLOAT = [
+    1.0,
+    2.0,
+    1.0,
+    1.0,
+    -33181752 / 16777216,
+    16408629 / 16777216,
+]
+
+
+def _frac_bits_for_range4(word_length: int) -> int:
+    """Fractional bits for a signed word whose range covers [-4, 4)."""
+    return word_length - 3
+
+
+class TestQuantizeSos:
+    """Fixed-point quantization of SOS coefficients."""
+
+    def test_nearest_half_away_from_zero(self):
+        """nearest rounds half-way cases away from zero onto the Q grid."""
+        # word_length=4, fractional_bits=1: LSB=0.5, range [-4, 3.5]
+        sos = [0.25, -0.25, 0.75, 1.0, -0.75, 0.0]
+        quantized = quantize_sos(sos, word_length=4, fractional_bits=1)
+        np.testing.assert_array_equal(
+            quantized, [0.5, -0.5, 1.0, 1.0, -1.0, 0.0]
+        )
+
+    def test_floor_and_trunc(self):
+        """floor and trunc follow their directed rounding rules."""
+        sos = [0.3, -0.3, 0.0, 1.0, -0.6, 0.6]
+        floored = quantize_sos(
+            sos, word_length=8, fractional_bits=2, rounding="floor"
+        )
+        truncated = quantize_sos(
+            sos, word_length=8, fractional_bits=2, rounding="trunc"
+        )
+        np.testing.assert_array_equal(
+            floored, [0.25, -0.5, 0.0, 1.0, -0.75, 0.5]
+        )
+        np.testing.assert_array_equal(
+            truncated, [0.25, -0.25, 0.0, 1.0, -0.5, 0.5]
+        )
+
+    def test_overflow_raises_and_does_not_wrap(self):
+        """A coefficient outside the signed word raises; it is not wrapped."""
+        # Q1.2 with word_length=4, fractional_bits=2: range [-2, 1.75]
+        sos = [2.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+        with pytest.raises(ValueError, match="overflow"):
+            quantize_sos(sos, word_length=4, fractional_bits=2)
+
+    def test_integer_scaled_sos_uses_zero_fractional_bits(self):
+        """Integer SOS words quantize with fractional_bits=0."""
+        quantized = quantize_sos(
+            SOS_SCALED_26, word_length=27, fractional_bits=0
+        )
+        np.testing.assert_array_equal(quantized, SOS_SCALED_26)
+
+    def test_quantization_precedes_coefficient_scaling(self):
+        """iir_from_sos scales the already quantized SOS coefficients."""
+        word_length = 12
+        fractional_bits = _frac_bits_for_range4(word_length)
+        sos_q = quantize_sos(SOS_FLOAT, word_length, fractional_bits)
+        input_scale = 2**-24
+        output_scale = 2**-14
+        nume, deno = iir_from_sos(sos_q, input_scale, output_scale)
+        expected_nume = sos_q[:3] / sos_q[3] * input_scale * output_scale
+        expected_deno = np.array([1.0, sos_q[4] / sos_q[3], sos_q[5] / sos_q[3]])
+        np.testing.assert_array_equal(nume, expected_nume)
+        np.testing.assert_array_equal(deno, expected_deno)
+
+    def test_from_quantized_sos_is_a_loop_component(self):
+        """The quantized filter drops into a loop and keeps its metadata."""
+        word_length = 16
+        fractional_bits = _frac_bits_for_range4(word_length)
+        iir = IIRFilterComponent.from_quantized_sos(
+            "IIR",
+            SPS,
+            SOS_FLOAT,
+            word_length,
+            fractional_bits,
+        )
+        assert iir.quantization is not None
+        assert iir.quantization.word_length == word_length
+        assert iir.quantization.fractional_bits == fractional_bits
+        assert iir.quantization.rounding == "nearest"
+        assert iir.rounding_noise is None
+        assert iir.quantization.rounding_noise is None
+        np.testing.assert_array_equal(
+            iir.quantization.residual,
+            iir.quantization.sos_quantized - iir.quantization.sos,
+        )
+
+        loop = LOOP(SPS, name="quantized-iir")
+        loop.add_component(iir)
+        loop.update()
+        freq = np.array([1e3, 1e5])
+        response = loop.components_dict["IIR"].TF(f=freq)
+        assert response.shape == freq.shape
+        assert np.all(np.isfinite(response))
+
+    def test_large_word_length_keeps_response(self):
+        """A wide word leaves the SOS frequency response unchanged."""
+        error = sos_quantization_error(
+            SOS_FLOAT,
+            SPS,
+            word_length=32,
+            fractional_bits=_frac_bits_for_range4(32),
+        )
+        assert error.max_mag_db < 1e-6
+        assert error.max_phase_deg < 1e-4
+
+    def test_small_word_length_reports_response_error(self):
+        """A short word reports a nonzero magnitude and phase deviation."""
+        error = sos_quantization_error(
+            SOS_FLOAT,
+            SPS,
+            word_length=8,
+            fractional_bits=_frac_bits_for_range4(8),
+        )
+        assert error.max_mag_db > 0.0
+        assert error.max_phase_deg > 0.0
+        assert error.frequencies.size == error.mag_db.size
+        assert error.frequencies.size == error.phase_deg.size
