@@ -247,6 +247,41 @@ class NoiseSource:
             f"unit={unit!r}, n={self.f.size})"
         )
 
+    @classmethod
+    def from_quantization(
+        cls,
+        name: str,
+        f: ArrayLike,
+        inject: str,
+        sps: float,
+        word_length: int,
+        fractional_bits: int,
+        unit: UnitLike = None,
+    ) -> "NoiseSource":
+        """Build a white rounding-noise source for one digital output word.
+
+        The source ASD is constant on ``f``. LoopKit ASDs are one-sided, so
+        a rounding point with LSB ``q = 2**(-fractional_bits)`` and variance
+        ``q**2/12`` has
+
+        ``asd = sqrt(2 * (q**2/12) / sps)``.
+
+        ``inject`` is the loop node where that rounding noise enters, using
+        the same path convention as any other :class:`NoiseSource`.
+        """
+        from loopkit.components.filters import rounding_noise
+
+        model = rounding_noise(sps, word_length, fractional_bits)
+        freq = np.asarray(f, dtype=float)
+        return cls(
+            name,
+            freq,
+            model.asd_spectrum(freq),
+            inject=inject,
+            unit=unit,
+            sps=model.sps,
+        )
+
 
 _OUTPUTS = ("closed", "open")
 

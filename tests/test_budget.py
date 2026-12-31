@@ -148,6 +148,27 @@ def test_noise_source_optional_sps():
         NoiseSource("laser", F, ASD, inject="Plant", sps=0)
 
 
+def test_quantization_source_matches_one_sided_q_squared_over_12():
+    """from_quantization stores the one-sided white ASD of variance q^2/12."""
+    word_length = 16
+    fractional_bits = 15
+    q = 2.0 ** (-fractional_bits)
+    source = NoiseSource.from_quantization(
+        "IIR rounding",
+        F,
+        inject="PD",
+        sps=SPS,
+        word_length=word_length,
+        fractional_bits=fractional_bits,
+    )
+    expected = np.sqrt(2.0 * (q * q) / 12.0 / SPS)
+    np.testing.assert_allclose(source.asd, expected)
+    np.testing.assert_array_equal(source.f, F)
+    assert source.inject == "PD"
+    assert source.sps == pytest.approx(SPS)
+    assert source.unit == Dimension(dimensionless=True)
+
+
 def test_budget_add_accepts_known_injection_point():
     """A source whose inject node exists on the loop is stored."""
     budget = NoiseBudget(_demo_loop(), f=F, observe="PD", output="closed")
