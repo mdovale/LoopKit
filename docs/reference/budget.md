@@ -16,7 +16,7 @@ Keep each source on its own injection node, carry units through the path, and re
 
 In: `NoiseSource`, `NoiseBudget`, `RmsContribution`, and `RmsTable` in `loopkit/budget.py`.
 
-Out: resampling onto a second frequency grid, and `NPROLaserLock`. Those stay on later work. Each source already stores an optional `sps` so a later multi-rate path can resample without changing the constructor.
+Out: resampling onto a second frequency grid, and `NPROLaserLock`. Those stay on later work. Each source already stores an optional `sps` so a later multi-rate path can resample without changing the constructor. Arithmetic rounding noise is a white `NoiseSource`; coefficient quantization of SOS taps stays on the filters page.
 
 ## Behavior and conventions
 
@@ -26,7 +26,19 @@ NoiseSource(name, f, asd, inject, unit=None, sps=None)
 
 `name` and `inject` must be non-empty strings. `f` must be a 1-D finite grid and strictly increasing. `asd` must have the same shape as `f`, be finite, and be non-negative. A failure raises `ValueError`. The constructor copies both arrays.
 
-`unit` may be a `Dimension`, a string, or `None`. `None` and `""` are dimensionless. A string follows `Dimension.unit_string()`: `Hz`, `Hz/V`, `cycle*Hz/s`. The ASD unit excludes the `1/sqrt(Hz)` factor, matching `LOOP.noise_propagation_asd`. `sps` is optional. When set it must be positive and is stored for later resampling.
+`unit` may be a `Dimension`, a string, or `None`. `None` and `""` are dimensionless. A string follows `Dimension.unit_string()`: `Hz`, `Hz/V`, `cycle*Hz/s`. The ASD unit excludes the `1/sqrt(Hz)` factor, matching `LOOP.noise_propagation_asd`. LoopKit ASDs are one-sided. `sps` is optional. When set it must be positive and is stored for later resampling.
+
+```python
+NoiseSource.from_quantization(name, f, inject, sps, word_length, fractional_bits, unit=None)
+```
+
+`from_quantization` builds a white source for one arithmetic rounding point. The LSB is `q = 2**(-fractional_bits)`. The rounding error is uniform on `[-q/2, q/2]`, so the variance is `q**2/12`. The one-sided ASD on every bin of `f` is
+
+```text
+sqrt(2 * (q**2 / 12) / sps)
+```
+
+`sps` is stored on the source. `inject` is the loop node where the rounding noise enters, with the same path convention as any other source. The source is added with `budget.add` and propagates through `contributions()`, `total_asd()`, `plot()`, and `rms_table()`.
 
 ```python
 NoiseBudget(loop, f, observe, output="closed")
@@ -82,6 +94,17 @@ asd_sensor = np.full(f.shape, 2e-3)
 budget = NoiseBudget(loop, f=f, observe="PD", output="closed")
 budget.add(NoiseSource("laser frequency", f, asd_laser, inject="Plant", unit="Hz"))
 budget.add(NoiseSource("sensor noise", f, asd_sensor, inject="PD", unit="Hz"))
+budget.add(
+    NoiseSource.from_quantization(
+        "PD rounding",
+        f,
+        inject="PD",
+        sps=sps,
+        word_length=16,
+        fractional_bits=15,
+        unit="Hz",
+    )
+)
 contrib = budget.contributions()
 total = budget.total_asd()
 print(contrib["laser frequency"].shape, total.shape, budget.unit.unit_string())
@@ -90,7 +113,7 @@ print(budget.rms_table())
 print(budget.rms_table(pass_band=(0.5, 5.0)).rows)
 ```
 
-`contrib` holds one array per source, each of length 16. `total` is the quadrature sum of those arrays. The printed unit is `Hz`. `plot()` opens a log-log figure with three lines. The printed table lists each source RMS, its share of the total RMS power, and the total. The shares of those two sources sum to one. The banded call returns the same two records integrated from 0.5 Hz to 5 Hz. Close the figure with `ax.figure.clf()` if you are not showing it.
+`contrib` holds one array per source, each of length 16. `total` is the quadrature sum of those arrays. The printed unit is `Hz`. The rounding source is white, with one-sided ASD `sqrt(2 * (q**2/12) / sps)` and `q = 2**(-15)`. `plot()` opens a log-log figure with four lines. The printed table lists each source RMS, its share of the total RMS power, and the total. The shares of those three sources sum to one. The banded call returns the same three records integrated from 0.5 Hz to 5 Hz. Close the figure with `ax.figure.clf()` if you are not showing it.
 
 ## Key files
 

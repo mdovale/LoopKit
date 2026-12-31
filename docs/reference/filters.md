@@ -10,6 +10,7 @@ from loopkit.components import (
     IIRFilterComponent,
     iir_from_sos,
     quantize_sos,
+    rounding_noise,
     sos_quantization_error,
 )
 ```
@@ -20,7 +21,7 @@ Provide the digital filters the PLL and laser-lock models drop into a loop.
 
 ## Scope
 
-In: the four classes, `iir_from_sos`, `quantize_sos`, and `sos_quantization_error` in `loopkit/components/filters.py`.
+In: the four classes, `iir_from_sos`, `quantize_sos`, `rounding_noise`, and `sos_quantization_error` in `loopkit/components/filters.py`.
 
 Out: the Moku PID, which is a controller, and the rate-transition delay, which is not a low-pass.
 
@@ -97,9 +98,34 @@ Quantization is applied to the six SOS coefficients as supplied. `iir_from_sos` 
 
 If a rounded coefficient falls outside the signed word, `quantize_sos` raises `ValueError`. The value is not wrapped. A quantized `a0` of 0 also raises.
 
-`from_quantized_sos` returns an `IIRFilterComponent` that can be added to a loop. `quantization` stores the format, the original coefficients, the quantized coefficients, and the residual `sos_quantized - sos`. `rounding_noise` is `None`. Coefficient quantization changes the stored taps; it does not add an arithmetic rounding-noise model.
+`from_quantized_sos` returns an `IIRFilterComponent` that can be added to a loop. `quantization` stores the format, the original coefficients, the quantized coefficients, and the residual `sos_quantized - sos`. `rounding_noise` is `None` until `set_rounding_noise` is called. Coefficient quantization changes the stored taps; it does not by itself add an arithmetic rounding-noise model.
 
 `sos_quantization_error` builds the float and quantized filters with the same scales and returns the frequency grid, the magnitude deviation in dB, the wrapped phase deviation in degrees, `max_mag_db`, and `max_phase_deg`.
+
+### Arithmetic rounding noise
+
+```python
+rounding_noise(sps, word_length, fractional_bits)
+IIRFilterComponent.set_rounding_noise(word_length, fractional_bits)
+```
+
+One rounding point at a digital output is modelled as white noise. The LSB of the signed word is `q = 2**(-fractional_bits)`. `word_length` uses the same checks as coefficient quantization and does not change `q`. A uniform error on `[-q/2, q/2]` has variance
+
+```text
+q**2 / 12
+```
+
+LoopKit amplitude spectral densities are one-sided, matching `integral_rms`. The white one-sided ASD is therefore constant:
+
+```text
+sqrt(2 * (q**2 / 12) / sps)
+```
+
+Integrating that ASD from 0 to Nyquist `sps/2` recovers the RMS `q/sqrt(12)`.
+
+`rounding_noise` returns a `RoundingNoise` record with `lsb`, `variance`, `sps`, and `asd`. `asd_spectrum(f)` fills a constant array on a frequency grid. `set_rounding_noise` stores that record on the IIR block as `rounding_noise`. If `quantization` is already set, the same record is written onto a copy of that metadata. The stored taps stay as they were.
+
+The noise is injected into a `NoiseBudget` with `NoiseSource.from_quantization`. See [budget.md](budget.md).
 
 ## Example
 
@@ -135,6 +161,9 @@ quantized = IIRFilterComponent.from_quantized_sos(
 error = sos_quantization_error(sos_f, sps, word_length=16, fractional_bits=13)
 print(quantized.quantization.sos_quantized)
 print(error.max_mag_db, error.max_phase_deg)
+
+quantized.set_rounding_noise(word_length=16, fractional_bits=13)
+print(quantized.rounding_noise.variance, quantized.rounding_noise.asd)
 ```
 
 `lpf.Klf` prints `0.0625`. `iir.TF(0)` is the DC gain of the scaled section, a complex scalar array. `nume` and `deno` from `iir_from_sos` match the coefficients stored on `iir`.
