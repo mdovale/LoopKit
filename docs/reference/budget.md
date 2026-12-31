@@ -16,7 +16,7 @@ Keep each source on its own injection node, carry units through the path, and re
 
 In: `NoiseSource`, `NoiseBudget`, `RmsContribution`, and `RmsTable` in `loopkit/budget.py`.
 
-Out: resampling onto a second frequency grid, and `NPROLaserLock`. Those stay on later work. Each source already stores an optional `sps` so a later change can resample without changing the constructor. Arithmetic rounding noise is a white `NoiseSource`; coefficient quantization of SOS taps stays on the filters page.
+Out: resampling onto a second frequency grid. That stays on later work. Each source already stores an optional `sps` so a later change can resample without changing the constructor. Arithmetic rounding noise is a white `NoiseSource`; coefficient quantization of SOS taps stays on the filters page. `NPROLaserLock.noise_propagation_asd` evaluates its combined sensitivity and its inner-loop paths through `NoiseBudget`. See [laser locks](laser-locks.md).
 
 ## Behavior and conventions
 
@@ -119,4 +119,6 @@ print(budget.rms_table(pass_band=(0.5, 5.0)).rows)
 
 - `loopkit/budget.py`
 - `loopkit/loops/laserlock.py`
+- `loopkit/loops/nprolaserlock.py`
 - `tests/test_budget.py`
+- `tests/test_npro.py`
