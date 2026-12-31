@@ -49,7 +49,7 @@ from matplotlib.patches import Circle, Patch
 from numpy.typing import ArrayLike, NDArray
 
 from loopkit import dsp
-from loopkit.component import Component
+from loopkit.component import Component, frequency_component, has_rational_tf
 from loopkit.dimension import Dimension
 from loopkit.loopmath import tf_power_extrapolate
 from loopkit.plots import default_rc
@@ -135,16 +135,22 @@ class LOOP:
         # Transfer elements:
         self.Gc = np.prod(list(self.components_dict.values()))
 
-        H_TE = control.feedback(self.Gc.TE, 1)
-        self.Hc = Component("H", self.sps, tf=H_TE, unit=self.Gc.unit)
-
-        E_TE = control.feedback(1, self.Gc.TE)
-        self.Ec = Component("E", self.sps, tf=E_TE, unit=self.Gc.unit)
-        
         # Transfer functions (expect Hz input):
         self.Gf = partial(self.tf_series, mode=None)
         self.Hf = partial(self.tf_series, mode="H")
         self.Ef = partial(self.tf_series, mode="E")
+
+        if has_rational_tf(self.Gc):
+            H_TE = control.feedback(self.Gc.TE, 1)
+            self.Hc = Component("H", self.sps, tf=H_TE, unit=self.Gc.unit)
+
+            E_TE = control.feedback(1, self.Gc.TE)
+            self.Ec = Component("E", self.sps, tf=E_TE, unit=self.Gc.unit)
+        else:
+            # Frequency-response products have no polynomial H(z) or E(z).
+            # Keep Hc and Ec as frequency-domain blocks driven by Hf and Ef.
+            self.Hc = frequency_component("H", self.sps, self.Hf, self.Gc.unit)
+            self.Ec = frequency_component("E", self.sps, self.Ef, self.Gc.unit)
 
         def _get_phase(tf_func, frfr, deg):
             return np.angle(tf_func(frfr), deg=deg)
@@ -1042,6 +1048,12 @@ coordinate (loop_corner) at (\\n1,\\n2);
             unit = Dimension(dimensionless=True)
         _from = self._noise_start_node(_from)
         component = self.point_to_point_component(_from, _to, closed=True, view=view)
+        if not has_rational_tf(component):
+            raise ValueError(
+                "Time-domain noise propagation needs a rational transfer "
+                f"function. {component.name!r} is defined only by a frequency "
+                "response."
+            )
         pll_response = control.forced_response(component.TE, T=tau, U=noise)
         noise_prop = pll_response.outputs
         unit_prop = component.unit * unit

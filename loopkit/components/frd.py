@@ -30,7 +30,8 @@
 """Frequency-response data as a loop component."""
 from __future__ import annotations
 
-from typing import Any, Optional, Tuple
+from functools import partial
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -114,6 +115,65 @@ def validate_frd_arrays(
     return f_hz, h
 
 
+def evaluate_frd(
+    f: ArrayLike,
+    component: FRDComponent,
+) -> NDArray[np.complexfloating[Any, Any]]:
+    """
+    Return the stored FRD response at sample frequencies.
+
+    Parameters
+    ----------
+    f : array_like
+        Query frequencies in hertz. Every value must equal a sample in
+        `component.f`.
+    component : FRDComponent
+        Component that holds the measured samples.
+
+    Returns
+    -------
+    ndarray
+        Complex response at the requested frequencies.
+
+    Raises
+    ------
+    ValueError
+        If any query frequency is not one of the stored samples.
+    """
+    try:
+        query = np.asarray(f, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("f must contain real frequencies in hertz") from exc
+
+    scalar = query.ndim == 0
+    flat = np.atleast_1d(query).reshape(-1)
+    if flat.size == 0:
+        raise ValueError("Frequency array must not be empty")
+    if not np.all(np.isfinite(flat)):
+        raise ValueError("f must contain only finite values")
+
+    index = np.searchsorted(component.f, flat)
+    in_range = index < component.f.size
+    matched = np.zeros(flat.shape, dtype=bool)
+    matched[in_range] = component.f[index[in_range]] == flat[in_range]
+    if not np.all(matched):
+        missing = flat[~matched]
+        preview = ", ".join(f"{value:.6g}" for value in missing[:5])
+        extra = "" if missing.size <= 5 else f", and {missing.size - 5} more"
+        raise ValueError(
+            f"FRDComponent {component.name!r} is defined only at its sample "
+            f"frequencies. {missing.size} requested frequency(ies) are not "
+            f"samples, including {preview} Hz{extra}. Interpolation and "
+            "extrapolation are not implemented; pass frequencies that appear "
+            "in `f`."
+        )
+
+    values = component.response[index]
+    if scalar:
+        return values[0]
+    return values.reshape(query.shape)
+
+
 class FRDComponent(Component):
     """
     Loop component defined by measured frequency-response samples.
@@ -174,3 +234,28 @@ class FRDComponent(Component):
         self.mag_dB = None
         self.phase_unwrapped = None
         self.phase_deg_unwrapped = None
+        self.update()
+
+    def update(self) -> None:
+        """Refresh the sample-lookup callable. An FRD has no rational `TE`."""
+        self.nume = None
+        self.deno = None
+        self.TE = None
+        self.TF = partial(evaluate_frd, component=self)
+        self._recreate_derived_attrs()
+
+        if getattr(self, "_loop", None) is not None:
+            self._loop.update()
+            self._loop.notify_callbacks()
+
+    def __deepcopy__(self, memo: Dict[int, Any]) -> FRDComponent:
+        new_obj = FRDComponent(
+            self.name,
+            self.sps,
+            f=self.f,
+            response=self.response,
+            unit=self.unit,
+        )
+        if getattr(self, "_loop", None) is not None:
+            new_obj._loop = self._loop
+        return new_obj

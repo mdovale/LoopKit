@@ -1,10 +1,12 @@
-"""Unit tests for FRDComponent construction and validation."""
+"""Unit tests for FRDComponent construction, validation, and evaluation."""
 
 import numpy as np
 import pytest
 
-from loopkit.components import FRDComponent
+from loopkit.component import Component
+from loopkit.components import FRDComponent, PIControllerComponent
 from loopkit.dimension import Dimension
+from loopkit.loop import LOOP
 
 
 SPS = 80e6
@@ -174,3 +176,132 @@ class TestFRDComponentValidation:
         f, response = _samples()
         with pytest.raises(TypeError, match="unit must be a Dimension"):
             FRDComponent("Plant", sps=SPS, f=f, response=response, unit="m/s")
+
+
+class TestFRDComponentEvaluation:
+    """Tests for evaluating an FRD at its sample frequencies."""
+
+    def test_tf_returns_stored_response_at_samples(self):
+        """TF at the sample frequencies returns the stored complex values."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        np.testing.assert_array_equal(plant.TF(f=f), response)
+        np.testing.assert_array_equal(plant.TF(f=f[::-1]), response[::-1])
+        assert plant.TF(f=f[1]) == response[1]
+
+    def test_tf_accepts_a_subset_of_samples(self):
+        """A subset of the sample frequencies is a valid query."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        query = f[[0, 2]]
+        np.testing.assert_array_equal(plant.TF(f=query), response[[0, 2]])
+
+    def test_tf_rejects_frequencies_that_are_not_samples(self):
+        """A query frequency that is not a sample raises ValueError."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        with pytest.raises(ValueError, match="not samples"):
+            plant.TF(f=np.array([1.0, 15.0, 100.0]))
+        with pytest.raises(ValueError, match="Interpolation"):
+            plant.TF(f=np.array([0.5]))
+
+    def test_bode_and_bode_plot_at_samples(self):
+        """bode and bode_plot evaluate the FRD at the sample frequencies."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        mag, phase = plant.bode(f, dB=False, deg=True)
+        np.testing.assert_allclose(mag, np.abs(response))
+        np.testing.assert_allclose(phase, np.angle(response, deg=True))
+        ax_mag, ax_phase = plant.bode_plot(f)
+        assert ax_mag is not None
+        assert ax_phase is not None
+
+
+class TestFRDLoopProducts:
+    """Tests for LOOP products that include an FRDComponent."""
+
+    def _loop(self):
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        ctrl = PIControllerComponent(
+            "Controller", sps=SPS, Kp=2.0, Ki=0.3, gain_scale="linear"
+        )
+        return LOOP(SPS, [plant, ctrl]), f, response, plant, ctrl
+
+    def test_loop_products_at_sample_frequencies(self):
+        """Gf, Hf, and Ef evaluate at the FRD sample frequencies."""
+        loop, f, response, plant, ctrl = self._loop()
+        g = loop.Gf(f=f)
+        expected_g = response * ctrl.TF(f=f)
+        np.testing.assert_allclose(g, expected_g)
+        np.testing.assert_allclose(loop.Hf(f=f), expected_g / (1.0 + expected_g))
+        np.testing.assert_allclose(loop.Ef(f=f), 1.0 / (1.0 + expected_g))
+        np.testing.assert_allclose(loop.Gc.TF(f=f), expected_g)
+        np.testing.assert_allclose(loop.Hc.TF(f=f), loop.Hf(f=f))
+        np.testing.assert_allclose(loop.Ec.TF(f=f), loop.Ef(f=f))
+        assert loop.Gc.TE is None
+        assert loop.Hc.TE is None
+        assert loop.Ec.TE is None
+
+    def test_loop_plots_at_sample_frequencies(self):
+        """Loop magnitude, Bode, and Nyquist plots accept the sample grid."""
+        loop, f, _, _, _ = self._loop()
+        ax = loop.magnitude_plot(f, which="all")
+        assert ax is not None
+        ax_mag, ax_phase = loop.bode_plot(f, which="all")
+        assert ax_mag is not None
+        assert ax_phase is not None
+        nyquist_ax = loop.nyquist_plot(f, which="G")
+        assert nyquist_ax is not None
+
+    def test_loop_rejects_off_sample_frequencies(self):
+        """LOOP products raise when a query frequency is not an FRD sample."""
+        loop, f, _, _, _ = self._loop()
+        query = np.array([f[0], 0.5 * (f[0] + f[1])])
+        with pytest.raises(ValueError, match="not samples"):
+            loop.Gf(f=query)
+
+    def test_series_product_with_rational_component(self):
+        """Multiplying an FRD by a rational component stays frequency-only."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        gain = Component("Gain", SPS, nume=[2.0], deno=[1.0])
+        product = plant * gain
+        np.testing.assert_allclose(product.TF(f=f), 2.0 * response)
+        assert product.TE is None
+        reverse = gain * plant
+        np.testing.assert_allclose(reverse.TF(f=f), 2.0 * response)
+
+
+class TestFRDUnsupportedPaths:
+    """Tests for operations that need a rational transfer function."""
+
+    def test_time_domain_noise_raises(self):
+        """noise_propagation_t raises when the path includes an FRD."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        loop = LOOP(SPS, [plant])
+        tau = np.arange(8) / SPS
+        with pytest.raises(ValueError, match="Time-domain"):
+            loop.noise_propagation_t(tau, np.ones_like(tau))
+
+    def test_group_delay_raises(self):
+        """group_delay raises because an FRD has no polynomial coefficients."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        with pytest.raises(ValueError, match="no rational transfer function"):
+            plant.group_delay(2 * np.pi * f)
+
+    def test_modify_raises(self):
+        """modify raises because an FRD has no numerator or denominator."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        with pytest.raises(ValueError, match="no rational transfer function"):
+            plant.modify([1.0])
+
+    def test_extrapolate_tf_raises(self):
+        """extrapolate_tf raises for a frequency-response component."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        with pytest.raises(ValueError, match="no rational transfer function"):
+            plant.extrapolate_tf(f_trans=10.0)

@@ -36,7 +36,7 @@ After construction:
 - `mag(f)`, `mag_dB(f)`, `phase(f)`, and `phase_deg(f)` are magnitude (linear or dB) and phase (radians or degrees). `phase_unwrapped` and `phase_deg_unwrapped` unwrap those.
 - `unit` is a `Dimension`. The default is dimensionless.
 
-`a + b` is a parallel sum. `a * b` is a series product. The product's unit is `a.unit * b.unit`. The sum keeps `a.unit`. Passing anything other than a `Component` raises `TypeError`. The new block's `TF` adds or multiplies the two callables, so an extrapolated `TF` is preserved. The new `TE` is `control.parallel` or `control.series` of the polynomials.
+`a + b` is a parallel sum. `a * b` is a series product. The product's unit is `a.unit * b.unit`. The sum keeps `a.unit`. Passing anything other than a `Component` raises `TypeError`. The new block's `TF` adds or multiplies the two callables, so an extrapolated `TF` is preserved. The new `TE` is `control.parallel` or `control.series` of the polynomials. If either operand has `TE is None`, the result is a frequency-domain `Component` with `TE is None`.
 
 `modify(new_nume, new_deno=None)` replaces the numerator and, if given, the denominator, then calls `update()`. `update()` rebuilds `TE` and `TF` from `nume` and `deno`. If the component was added to a loop, `update()` also refreshes that loop and runs its callbacks.
 

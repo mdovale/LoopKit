@@ -64,6 +64,41 @@ logger = logging.getLogger(__name__)
 TfSpec = Union[str, float, control.TransferFunction, Tuple[ArrayLike, ArrayLike]]
 
 
+def has_rational_tf(component: Component) -> bool:
+    """Return True when `component` has a python-control transfer function."""
+    return getattr(component, "TE", None) is not None
+
+
+def frequency_component(
+    name: str,
+    sps: float,
+    tf: Any,
+    unit: dim.Dimension,
+) -> Component:
+    """
+    Build a Component whose response is a frequency-domain callable.
+
+    The result has no numerator, denominator, or python-control `TE`.
+    """
+    component = Component.__new__(Component)
+    component.name = name
+    component.sps = float(sps)
+    component.unit = unit
+    component.nume = None
+    component.deno = None
+    component.TE = None
+    component.TF = tf
+    component.phase = None
+    component.phase_deg = None
+    component.mag = None
+    component.mag_dB = None
+    component.phase_unwrapped = None
+    component.phase_deg_unwrapped = None
+    if tf is not None:
+        component._recreate_derived_attrs()
+    return component
+
+
 class Component:
     def __init__(
         self,
@@ -254,8 +289,16 @@ class Component:
         """
         if not isinstance(other, Component):
             raise TypeError(f"Component addition requires another Component, got {type(other).__name__}")
+        new_name = self.name + '+' + other.name
+        if not has_rational_tf(self) or not has_rational_tf(other):
+            return frequency_component(
+                new_name,
+                self.sps,
+                partial(add_transfer_function, tf1=self.TF, tf2=other.TF),
+                self.unit,
+            )
         new_TF = control.parallel(self.TE, other.TE)
-        new = Component(self.name+'+'+other.name, sps=self.sps, tf=new_TF, unit=self.unit)
+        new = Component(new_name, sps=self.sps, tf=new_TF, unit=self.unit)
         new.TF = partial(add_transfer_function, tf1=self.TF, tf2=other.TF)
 
         return new
@@ -278,6 +321,14 @@ class Component:
             raise TypeError(f"Component multiplication requires another Component, got {type(other).__name__}")
         new_unit = self.unit * other.unit
         new_name = self.name + '*' + other.name
+
+        if not has_rational_tf(self) or not has_rational_tf(other):
+            return frequency_component(
+                new_name,
+                self.sps,
+                partial(mul_transfer_function, tf1=self.TF, tf2=other.TF),
+                new_unit,
+            )
 
         new_TF = control.series(self.TE, other.TE)
         new_TF.name = new_name
@@ -302,6 +353,7 @@ class Component:
         new_deno : array_like, optional
             New denominator coefficients; if None, original denominator is kept.
         """
+        self._require_rational_tf("modify()")
         self.nume = np.atleast_1d(np.asarray(new_nume, dtype=float)).flatten()
         if new_deno is not None:
             self.deno = np.atleast_1d(np.asarray(new_deno, dtype=float)).flatten()
@@ -313,6 +365,7 @@ class Component:
 
         If part of a control loop, triggers any registered callbacks.
         """
+        self._require_rational_tf("update()")
         self.TE = control.tf(self.nume, self.deno, 1/self.sps)
         self.TE.name = self.name
         self.TF = partial(transfer_function, com=self)
@@ -383,6 +436,7 @@ class Component:
         extrapolation logic. Use with caution when accuracy at extrapolated 
         frequencies is critical.
         """
+        self._require_rational_tf("extrapolate_tf()")
         self.TF = partial(
             transfer_function,
             com=self,
@@ -407,6 +461,7 @@ class Component:
         array_like
             Group delay in seconds.
         """
+        self._require_rational_tf("group_delay()")
         _, delay = sig.group_delay((self.nume, self.deno), omega, fs=2*np.pi*self.sps)
         return delay/self.sps
     
@@ -570,6 +625,16 @@ class Component:
             fig.align_ylabels()
 
             return (ax_mag, ax_phase)
+
+    def _require_rational_tf(self, action: str) -> None:
+        """Raise ValueError when this component has no rational transfer function."""
+        if has_rational_tf(self):
+            return
+        raise ValueError(
+            f"{self.name!r} has no rational transfer function, so {action} "
+            "is not available. Evaluate TF(f) at the sample frequencies, or "
+            "replace the frequency-response data with a rational model."
+        )
 
 def transfer_function(
     f: ArrayLike,
