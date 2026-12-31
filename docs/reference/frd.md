@@ -12,9 +12,9 @@ Put a measured frequency response into a `LOOP` and evaluate `G`, `H`, and `E` o
 
 ## Scope
 
-In: `FRDComponent` in `loopkit/components/frd.py`, including log-frequency interpolation and power-law extrapolation.
+In: `FRDComponent` in `loopkit/components/frd.py`, including log-frequency interpolation, power-law extrapolation, and `to_rational`.
 
-Out: a rational fit of the samples. That is later work. Vector fitting of `F(s)` is already available in [vector-fitting.md](vector-fitting.md).
+Out: the low-level `vectfit` call. That interface is in [vector-fitting.md](vector-fitting.md). A worked measured-response example is in [measured-response.md](../tutorials/measured-response.md).
 
 ## Behavior and conventions
 
@@ -49,6 +49,8 @@ A subset of the samples is allowed, and the query order does not have to match t
 `LOOP.update()` builds `Gc` from that product. When `Gc.TE` is `None`, `Hc` and `Ec` are frequency-domain blocks whose callables are `Hf` and `Ef`. `Gf`, `Hf`, and `Ef` are the usual products and closed-loop combinations, evaluated at the frequencies passed in. With interpolation on, a loop that contains an FRD can use a grid that is not the sample grid, as long as every block can evaluate that grid.
 
 `modify`, `update` on a rational `Component`, `group_delay`, and `extrapolate_tf` raise `ValueError` on a block with no rational transfer function. `LOOP.noise_propagation_t` raises `ValueError` when the closed path has no `TE`. `noise_propagation_asd` uses the frequency-domain path and needs a grid that `TF` accepts.
+
+`to_rational(order=6)` fits the stored samples with relaxed vector fitting. It returns a `RationalFit` with three fields: `component`, a discrete rational `Component` with the same name, sample rate, and unit; `rms_error`, the RMS of `|fit - sample|`; and `max_rel_error`, the largest `|fit - sample| / |sample|` on the samples. `order` must be a positive integer no larger than the number of samples. The FRD needs at least two samples. The fit runs eight pole-relocation iterations by default.
 
 ## Example
 

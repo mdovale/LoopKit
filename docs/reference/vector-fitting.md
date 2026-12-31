@@ -18,7 +18,7 @@ In: `vectfit` and the module-level `opts` dict.
 
 The other public names in the same file are steps of that fit, not a second user interface: `opts_errorCheck`, `dim_errorCheck`, `identifyPoles`, `sortPoles`, `buildSER`, `flat2full`, `buildRES`, and `vectfitPlot`. Their roles are at the end of this page. Skip them unless you are calling a step by hand.
 
-Out: using the fit as a `Component`. The return is NumPy arrays and a dict. Nothing here calls `Component`.
+Out: using the fit as a `Component`. The return is NumPy arrays and a dict. Nothing here calls `Component`. An `FRDComponent` can turn its samples into a rational `Component` with `to_rational`; see [frd.md](frd.md).
 
 ## Behavior and conventions
 
