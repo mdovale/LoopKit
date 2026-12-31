@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions runs `ruff check` on each push and pull request.
 - This changelog.
 
+### Changed
+
+- The vector-fitting module was replaced by an independent implementation of the published algorithm because the earlier port's license could not be confirmed.
+
 ### Deprecated
 
 Each item below raises `DeprecationWarning`. The 1.0 result is unchanged. Pass the explicit form to silence the warning. Details and replacements are in [docs/deprecations.md](docs/deprecations.md).
