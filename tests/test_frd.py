@@ -549,3 +549,65 @@ class TestFRDPowerExtrapolation:
         assert copied.extrapolate == "power"
         assert copied.power == -1.0
         np.testing.assert_allclose(copied.TF(f=1.0), plant.TF(f=1.0))
+
+
+def _analytic_one_pole(f, fc=100.0):
+    """Continuous one-pole response 1 / (1 + j f / fc)."""
+    freq = np.asarray(f, dtype=float)
+    return 1.0 / (1.0 + 1j * freq / fc)
+
+
+class TestFRDInterpolationAndExtrapolationError:
+    """Measure interpolation and extrapolation error against analytic responses."""
+
+    def test_error_against_analytic_response(self):
+        """Print interpolation and extrapolation error and check tolerances."""
+        interp_abs_tol = 0.04
+        interp_rel_tol = 0.05
+        extrap_abs_tol = 1.0e-12
+        extrap_rel_tol = 1.0e-12
+
+        f_samples = np.geomspace(10.0, 1.0e4, 9)
+        plant = FRDComponent(
+            "Plant",
+            sps=SPS,
+            f=f_samples,
+            response=_analytic_one_pole(f_samples),
+            interp="log",
+        )
+        f_interp = np.sqrt(f_samples[:-1] * f_samples[1:])
+        h_interp = plant.TF(f=f_interp)
+        h_interp_ref = _analytic_one_pole(f_interp)
+        interp_abs = float(np.max(np.abs(h_interp - h_interp_ref)))
+        interp_rel = float(
+            np.max(np.abs(h_interp - h_interp_ref) / np.abs(h_interp_ref))
+        )
+        print(f"interpolation max abs error: {interp_abs:.6e}")
+        print(f"interpolation max rel error: {interp_rel:.6e}")
+        assert interp_abs < interp_abs_tol
+        assert interp_rel < interp_rel_tol
+
+        f_band = np.geomspace(10.0, 1.0e3, 7)
+        extrapolated = FRDComponent(
+            "Plant",
+            sps=SPS,
+            f=f_band,
+            response=_integrator_samples(f_band),
+            interp="log",
+            extrapolate="power",
+            power=-1.0,
+        )
+        f_extrap = np.array([1.0, 3.0, 3.0e3, 1.0e4])
+        h_extrap = extrapolated.TF(f=f_extrap)
+        h_extrap_ref = _integrator_samples(f_extrap)
+        extrap_abs = float(np.max(np.abs(h_extrap - h_extrap_ref)))
+        extrap_rel = float(
+            np.max(np.abs(h_extrap - h_extrap_ref) / np.abs(h_extrap_ref))
+        )
+        print(f"extrapolation max abs error: {extrap_abs:.6e}")
+        print(f"extrapolation max rel error: {extrap_rel:.6e}")
+        assert extrap_abs < extrap_abs_tol
+        assert extrap_rel < extrap_rel_tol
+        np.testing.assert_array_equal(
+            extrapolated.TF(f=f_band), extrapolated.response
+        )
