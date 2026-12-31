@@ -7,6 +7,7 @@ from loopkit.component import Component
 from loopkit.components import MultiplierComponent
 from loopkit.dimension import Dimension
 from loopkit.loop import LOOP
+import loopkit.simulation as simulation
 from loopkit.simulation import parameter_sweep_1d
 
 
@@ -19,6 +20,12 @@ def _sweep_loop():
     loop = LOOP(SPS, [plant, gain], name="Sweep")
     loop.register_component_properties()
     return loop
+
+
+def test_old_parameter_sweep_1d_raises_attribute_error():
+    """Accessing the removed legacy sweep raises AttributeError."""
+    with pytest.raises(AttributeError):
+        simulation.old_parameter_sweep_1d
 
 
 def test_parameter_sweep_1d_returns_metrics():
