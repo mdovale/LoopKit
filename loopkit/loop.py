@@ -56,6 +56,25 @@ from loopkit.plots import default_rc
 
 logger = logging.getLogger(__name__)
 
+_NOISE_FROM_OMITTED = object()
+
+_NOISE_FROM_OMITTED_WARNING = (
+    "noise propagation start node defaults to 'PD' because _from was omitted. "
+    "Pass _from explicitly. LoopKit 2.0 will start at the first component."
+)
+
+
+def _resolve_noise_from(_from: Any) -> Any:
+    """Keep the PD default, warning when the caller omitted _from."""
+    if _from is _NOISE_FROM_OMITTED:
+        warnings.warn(
+            _NOISE_FROM_OMITTED_WARNING,
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        return "PD"
+    return _from
+
 
 class LOOP:
     def __init__(
@@ -1012,7 +1031,7 @@ coordinate (loop_corner) at (\\n1,\\n2);
         tau: ArrayLike,
         noise: ArrayLike,
         unit: Optional[Dimension] = None,
-        _from: str = "PD",
+        _from: Any = _NOISE_FROM_OMITTED,
         _to: Optional[str] = None,
         view: bool = False,
     ) -> Tuple[NDArray[np.floating[Any]], Dimension]:
@@ -1028,7 +1047,9 @@ coordinate (loop_corner) at (\\n1,\\n2);
         unit : Dimension, optional
             Unit of the noise signal.
         _from : str
-            Starting component name.
+            Starting component name. Omitting it still starts at "PD" and
+            raises DeprecationWarning. LoopKit 2.0 will start at the first
+            component.
         _to : str, optional
             Stopping component name (excluded).
         view : bool, optional
@@ -1041,6 +1062,7 @@ coordinate (loop_corner) at (\\n1,\\n2);
         """
         if unit is None:
             unit = Dimension(dimensionless=True)
+        _from = _resolve_noise_from(_from)
         component = self.point_to_point_component(_from, _to, closed=True, view=view)
         pll_response = control.forced_response(component.TE, T=tau, U=noise)
         noise_prop = pll_response.outputs
@@ -1053,7 +1075,7 @@ coordinate (loop_corner) at (\\n1,\\n2);
         f: ArrayLike,
         asd: ArrayLike,
         unit: Optional[Dimension] = None,
-        _from: str = "PD",
+        _from: Any = _NOISE_FROM_OMITTED,
         _to: Optional[str] = None,
         view: bool = False,
         isTF: bool = True,
@@ -1070,7 +1092,9 @@ coordinate (loop_corner) at (\\n1,\\n2);
         unit : Dimension, optional
             Unit of the ASD (excluding 1/sqrt(Hz)).
         _from : str
-            Starting component name.
+            Starting component name. Omitting it still starts at "PD" and
+            raises DeprecationWarning. LoopKit 2.0 will start at the first
+            component.
         _to : str, optional
             Stopping component name (excluded).
         view : bool, optional
@@ -1089,6 +1113,8 @@ coordinate (loop_corner) at (\\n1,\\n2);
         """
         if unit is None:
             unit = Dimension(dimensionless=True)
+
+        _from = _resolve_noise_from(_from)
 
         # Compute the transfer function through the propagation path
         component = self.point_to_point_component(_from, _to, closed=True, view=view)

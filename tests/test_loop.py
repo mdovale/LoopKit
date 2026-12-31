@@ -1,10 +1,13 @@
 """Unit tests for loopkit.loop."""
 
+import warnings
+
 import numpy as np
 import pytest
 
 from loopkit.loop import LOOP
 from loopkit.component import Component
+from loopkit.loops import PLL
 
 
 # -----------------------------------------------------------------------------
@@ -420,6 +423,42 @@ class TestLOOPNoisePropagation:
         assert "f" in bode and "mag" in bode and "phase" in bode
         assert rms >= 0
         assert np.all(np.isfinite(asd_prop))
+
+    def test_omitted_from_warns_and_matches_pd_default(self, frequency_array):
+        """Omitting _from still starts at PD and warns about the 2.0 change."""
+        pll = PLL(sps=SPS, Amp=0.5, Cshift=4, Klf=0.5, Kp=2, Ki=3)
+        asd = np.ones_like(frequency_array) * 0.1
+        with pytest.warns(DeprecationWarning, match="defaults to 'PD'"):
+            omitted = pll.noise_propagation_asd(frequency_array, asd)
+        explicit = pll.noise_propagation_asd(
+            frequency_array, asd, _from="PD"
+        )
+        np.testing.assert_allclose(omitted[0], explicit[0])
+        assert omitted[3] == pytest.approx(explicit[3])
+
+        n = 32
+        tau = np.arange(n) / SPS
+        noise = np.ones(n)
+        with pytest.warns(DeprecationWarning, match="first component"):
+            omitted_t = pll.noise_propagation_t(tau, noise)
+        explicit_t = pll.noise_propagation_t(tau, noise, _from="PD")
+        np.testing.assert_allclose(omitted_t[0], explicit_t[0])
+
+    def test_explicit_from_raises_no_noise_warning(self, frequency_array):
+        """Passing _from explicitly does not raise the PD-default warning."""
+        pll = PLL(sps=SPS, Amp=0.5, Cshift=4, Klf=0.5, Kp=2, Ki=3)
+        asd = np.ones_like(frequency_array) * 0.1
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            pll.noise_propagation_asd(frequency_array, asd, _from="PD")
+            tau = np.arange(16) / SPS
+            pll.noise_propagation_t(tau, np.ones(16), _from="PD")
+        messages = [
+            str(item.message)
+            for item in caught
+            if issubclass(item.category, DeprecationWarning)
+        ]
+        assert not any("defaults to 'PD'" in message for message in messages)
 
 
 # -----------------------------------------------------------------------------
