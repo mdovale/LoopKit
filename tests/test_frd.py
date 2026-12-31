@@ -305,3 +305,68 @@ class TestFRDUnsupportedPaths:
         plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
         with pytest.raises(ValueError, match="no rational transfer function"):
             plant.extrapolate_tf(f_trans=10.0)
+
+
+def _independent_discrete_response(nume, deno, f, sps):
+    """Evaluate a discrete TF on the unit circle without Component.TF."""
+    z = np.exp(1j * 2.0 * np.pi * np.asarray(f, dtype=float) / sps)
+    return np.polyval(nume, z) / np.polyval(deno, z)
+
+
+class TestFRDAgainstAnalyticComponent:
+    """Compare an FRD built from analytic samples with an independent reference."""
+
+    def test_frd_reproduces_analytic_samples_exactly(self):
+        """An FRD built from analytic samples returns those samples exactly."""
+        sps = SPS
+        f = np.array([10.0, 100.0, 1.0e3, 1.0e4, 1.0e5])
+        plant = Component("Plant", sps, tf="0.2/(1 - 0.8*z**-1)", domain="z")
+        h_ref = _independent_discrete_response(plant.nume, plant.deno, f, sps)
+
+        frd = FRDComponent("PlantFRD", sps=sps, f=f, response=plant.TF(f=f))
+        np.testing.assert_array_equal(frd.response, plant.TF(f=f))
+        np.testing.assert_array_equal(frd.TF(f=f), frd.response)
+        np.testing.assert_array_equal(frd.TF(f=f), h_ref)
+        np.testing.assert_array_equal(plant.TF(f=f), h_ref)
+
+    def test_loop_with_frd_matches_analytic_loop(self):
+        """LOOP products with an FRD plant match an analytic plant at the samples."""
+        sps = SPS
+        f = np.array([10.0, 100.0, 1.0e3, 1.0e4, 1.0e5])
+        plant = Component("Plant", sps, tf="0.2/(1 - 0.8*z**-1)", domain="z")
+        ctrl = PIControllerComponent(
+            "Controller", sps=sps, Kp=2.0, Ki=0.3, gain_scale="linear"
+        )
+        h_plant = _independent_discrete_response(plant.nume, plant.deno, f, sps)
+        h_ctrl = _independent_discrete_response(ctrl.nume, ctrl.deno, f, sps)
+        g_ref = h_plant * h_ctrl
+
+        frd = FRDComponent("Plant", sps=sps, f=f, response=plant.TF(f=f))
+        loop_frd = LOOP(sps, [frd, ctrl])
+        loop_analytic = LOOP(
+            sps,
+            [
+                Component("Plant", sps, tf="0.2/(1 - 0.8*z**-1)", domain="z"),
+                PIControllerComponent(
+                    "Controller", sps=sps, Kp=2.0, Ki=0.3, gain_scale="linear"
+                ),
+            ],
+        )
+
+        np.testing.assert_array_equal(frd.TF(f=f), h_plant)
+        np.testing.assert_allclose(loop_frd.Gf(f=f), g_ref, rtol=0.0, atol=0.0)
+        np.testing.assert_allclose(
+            loop_frd.Hf(f=f), g_ref / (1.0 + g_ref), rtol=0.0, atol=0.0
+        )
+        np.testing.assert_allclose(
+            loop_frd.Ef(f=f), 1.0 / (1.0 + g_ref), rtol=0.0, atol=0.0
+        )
+        np.testing.assert_allclose(
+            loop_frd.Gf(f=f), loop_analytic.Gf(f=f), rtol=0.0, atol=0.0
+        )
+        np.testing.assert_allclose(
+            loop_frd.Hf(f=f), loop_analytic.Hf(f=f), rtol=0.0, atol=0.0
+        )
+        np.testing.assert_allclose(
+            loop_frd.Ef(f=f), loop_analytic.Ef(f=f), rtol=0.0, atol=0.0
+        )
