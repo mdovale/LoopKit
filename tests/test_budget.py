@@ -7,6 +7,7 @@ from matplotlib.axes import Axes
 
 from loopkit.budget import NoiseBudget, NoiseSource
 from loopkit.component import Component
+from loopkit.components import IIRFilterComponent
 from loopkit.dimension import Dimension
 from loopkit.dsp import integral_rms
 from loopkit.loop import LOOP
@@ -450,3 +451,96 @@ def test_single_source_rms_share_is_one():
     assert len(table.rows) == 1
     assert table.rows[0].share == pytest.approx(1.0)
     assert table.rows[0].rms == pytest.approx(table.total_rms)
+
+
+def _rounding_asd(sps, fractional_bits):
+    """Independent one-sided white ASD for variance q^2/12."""
+    q = 2.0 ** (-fractional_bits)
+    return np.sqrt(2.0 * (q * q) / 12.0 / sps)
+
+
+def test_quantization_noise_propagates_from_a_single_rounding_point():
+    """One rounding point matches the analytic q^2/12 ASD after the budget path."""
+    word_length = 16
+    fractional_bits = 15
+    iir = IIRFilterComponent("IIR", SPS, nume=[1.0], deno=[1.0])
+    iir.set_rounding_noise(word_length, fractional_bits)
+    sink = Component("Out", SPS, nume=[1.0], deno=[1.0])
+    loop = LOOP(SPS, [iir, sink], name="RoundingLoop")
+
+    source = NoiseSource.from_quantization(
+        "IIR rounding",
+        F,
+        inject="IIR",
+        sps=iir.sps,
+        word_length=word_length,
+        fractional_bits=fractional_bits,
+    )
+    budget = NoiseBudget(loop, f=F, observe="Out", output="open")
+    budget.add(source)
+
+    expected_asd = _rounding_asd(SPS, fractional_bits)
+    path = loop.point_to_point_tf(F, _from="IIR", _to="Out", closed=False)
+    expected = np.abs(path) * expected_asd
+    contrib = budget.contributions()["IIR rounding"]
+    np.testing.assert_allclose(contrib, expected)
+    np.testing.assert_allclose(budget.total_asd(), expected)
+    np.testing.assert_allclose(contrib, expected_asd)
+    assert budget.unit == Dimension(dimensionless=True)
+
+    # The stored filter model is the same white source the budget injects.
+    np.testing.assert_allclose(iir.rounding_noise.asd, expected_asd)
+    np.testing.assert_allclose(source.asd, iir.rounding_noise.asd_spectrum(F))
+
+
+def test_quantization_noise_rms_recovers_q_over_sqrt_12():
+    """Integrating the propagated one-sided ASD to Nyquist recovers q/sqrt(12)."""
+    word_length = 12
+    fractional_bits = 11
+    q = 2.0 ** (-fractional_bits)
+    iir = IIRFilterComponent("IIR", SPS, nume=[1.0], deno=[1.0])
+    sink = Component("Out", SPS, nume=[1.0], deno=[1.0])
+    loop = LOOP(SPS, [iir, sink], name="RoundingRmsLoop")
+    f = np.linspace(0.0, 0.5 * SPS, 2049)
+    budget = NoiseBudget(loop, f=f, observe="Out", output="open")
+    budget.add(
+        NoiseSource.from_quantization(
+            "IIR rounding",
+            f,
+            inject="IIR",
+            sps=SPS,
+            word_length=word_length,
+            fractional_bits=fractional_bits,
+        )
+    )
+    rms = integral_rms(f, budget.total_asd(), [0.0, 0.5 * SPS])
+    assert rms == pytest.approx(q / np.sqrt(12.0), rel=1e-4)
+
+
+def test_quantization_noise_follows_a_gain_after_the_filter():
+    """A gain after the rounding point scales the analytic ASD."""
+    word_length = 10
+    fractional_bits = 8
+    gain = 3.0
+    iir = IIRFilterComponent("IIR", SPS, nume=[1.0], deno=[1.0])
+    amp = Component("Amp", SPS, nume=[gain], deno=[1.0])
+    sink = Component("Out", SPS, nume=[1.0], deno=[1.0])
+    loop = LOOP(SPS, [iir, amp, sink], name="RoundingGainLoop")
+    budget = NoiseBudget(loop, f=F, observe="Out", output="open")
+    budget.add(
+        NoiseSource.from_quantization(
+            "IIR rounding",
+            F,
+            inject="IIR",
+            sps=SPS,
+            word_length=word_length,
+            fractional_bits=fractional_bits,
+        )
+    )
+    expected = np.abs(
+        loop.point_to_point_tf(F, _from="IIR", _to="Out", closed=False)
+    ) * _rounding_asd(SPS, fractional_bits)
+    np.testing.assert_allclose(budget.contributions()["IIR rounding"], expected)
+    np.testing.assert_allclose(
+        budget.total_asd(), gain * _rounding_asd(SPS, fractional_bits)
+    )
