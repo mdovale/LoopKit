@@ -176,3 +176,62 @@ def test_budget_invalid_output_raises():
     """output must be 'closed' or 'open'."""
     with pytest.raises(ValueError, match="output must be"):
         NoiseBudget(_demo_loop(), f=F, observe="PD", output="half")
+
+
+def test_single_source_closed_path_matches_loop_propagation():
+    """One closed-loop source matches LOOP.noise_propagation_asd on the same path."""
+    loop = _demo_loop()
+    unit = Dimension(["Hz"])
+    expected, expected_unit, _bode, _rms = loop.noise_propagation_asd(
+        F, ASD, unit=unit, _from="Plant", _to="PD"
+    )
+    budget = NoiseBudget(loop, f=F, observe="PD", output="closed")
+    budget.add(NoiseSource("laser frequency", F, ASD, inject="Plant", unit="Hz"))
+    contrib = budget.contributions()
+    np.testing.assert_allclose(contrib["laser frequency"], expected)
+    assert budget.unit == expected_unit
+    assert budget.contribution_units()["laser frequency"] == expected_unit
+
+
+def test_single_source_same_node_matches_closed_loop_h():
+    """Injecting and observing at the same node matches the _from==_to path."""
+    loop = _demo_loop()
+    expected, expected_unit, _bode, _rms = loop.noise_propagation_asd(
+        F, ASD, unit=Dimension(["Hz"]), _from="PD", _to="PD"
+    )
+    budget = NoiseBudget(loop, f=F, observe="PD", output="closed")
+    budget.add(NoiseSource("sensor noise", F, ASD, inject="PD", unit="Hz"))
+    np.testing.assert_allclose(budget.contributions()["sensor noise"], expected)
+    assert budget.unit == expected_unit
+
+
+def test_open_loop_path_skips_the_error_response():
+    """Open output multiplies by the path magnitude only."""
+    loop = _demo_loop()
+    budget = NoiseBudget(loop, f=F, observe="PD", output="open")
+    budget.add(NoiseSource("laser frequency", F, ASD, inject="Plant", unit="Hz"))
+    path = loop.point_to_point_tf(F, _from="Plant", _to="PD", closed=False)
+    np.testing.assert_allclose(
+        budget.contributions()["laser frequency"], np.abs(path) * ASD
+    )
+
+
+def test_contributions_reject_mismatched_observation_units():
+    """Sources that land on different units at the observation point raise."""
+    plant = Component(
+        "Plant", SPS, nume=[1.0], deno=[1.0], unit=Dimension(["Hz"], ["V"])
+    )
+    sensor = Component("PD", SPS, nume=[1.0], deno=[1.0])
+    loop = LOOP(SPS, [plant, sensor], name="UnitLoop")
+    budget = NoiseBudget(loop, f=F, observe="PD", output="open")
+    budget.add(NoiseSource("volts", F, ASD, inject="Plant", unit="V"))
+    budget.add(NoiseSource("hertz", F, ASD, inject="PD", unit="Hz"))
+    with pytest.raises(ValueError, match="mismatched units"):
+        budget.contributions()
+
+
+def test_empty_budget_contributions_raise():
+    """Evaluating a budget with no sources raises ValueError."""
+    budget = NoiseBudget(_demo_loop(), f=F, observe="PD")
+    with pytest.raises(ValueError, match="no sources"):
+        budget.contributions()

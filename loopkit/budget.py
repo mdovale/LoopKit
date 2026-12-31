@@ -37,7 +37,7 @@
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -277,6 +277,84 @@ class NoiseBudget:
                 f"source {source.name!r} frequency grid does not match the budget grid"
             )
         self.sources.append(source)
+
+    def contributions(self) -> Dict[str, NDArray[np.floating]]:
+        """Return each source ASD after propagation to the observation point.
+
+        Keys are source names, in insertion order. Every contribution uses
+        the same observation unit; a mismatch raises ``ValueError``.
+        """
+        propagated = self._propagated()
+        return {name: asd for name, (asd, _unit) in propagated.items()}
+
+    def contribution_units(self) -> Dict[str, Dimension]:
+        """Return the observation-point unit of each source contribution."""
+        propagated = self._propagated()
+        return {name: unit for name, (_asd, unit) in propagated.items()}
+
+    @property
+    def unit(self) -> Dimension:
+        """Unit of the contributions at the observation point."""
+        units = self.contribution_units()
+        if not units:
+            raise ValueError("noise budget has no sources")
+        return next(iter(units.values()))
+
+    def _propagated(self) -> Dict[str, tuple]:
+        if not self.sources:
+            raise ValueError("noise budget has no sources")
+        self._ensure_loop_ready()
+        propagated: Dict[str, tuple] = {}
+        for source in self.sources:
+            propagated[source.name] = self._propagate_source(source)
+        self._require_matching_units(propagated)
+        return propagated
+
+    def _propagate_source(
+        self, source: NoiseSource
+    ) -> tuple:
+        tf = self._path_tf(source.inject)
+        asd_prop = np.abs(tf) * source.asd
+        unit_prop = self._path_unit(source.inject) * source.unit
+        return asd_prop, unit_prop
+
+    def _path_tf(self, inject: str) -> NDArray[np.complexfloating]:
+        closed = self.output == "closed"
+        if closed:
+            return np.asarray(
+                self.loop.point_to_point_tf(
+                    self.f, _from=inject, _to=self.observe, closed=True
+                )
+            )
+        if self.observe is None:
+            return np.ones(self.f.shape, dtype=complex)
+        if inject == self.observe:
+            return np.asarray(self.loop.Gf(f=self.f))
+        components, _path = self.loop.collect_components(inject, self.observe)
+        return np.asarray(self.loop.tf_series(f=self.f, components=components))
+
+    def _path_unit(self, inject: str) -> Dimension:
+        closed = self.output == "closed"
+        if self.observe is None and not closed:
+            return Dimension(dimensionless=True)
+        component = self.loop.point_to_point_component(
+            _from=inject, _to=self.observe, closed=closed
+        )
+        unit = getattr(component, "unit", None)
+        if unit is None:
+            return Dimension(dimensionless=True)
+        return unit
+
+    def _require_matching_units(self, propagated: Dict[str, tuple]) -> None:
+        units = [unit for _asd, unit in propagated.values()]
+        reference = units[0]
+        for name, (_asd, unit) in propagated.items():
+            if unit != reference:
+                raise ValueError(
+                    "mismatched units at the observation point: "
+                    f"{name!r} is {unit.unit_string() or 'dimensionless'!r}, "
+                    f"expected {reference.unit_string() or 'dimensionless'!r}"
+                )
 
     def _ensure_loop_ready(self) -> None:
         if getattr(self.loop, "Gf", None) is None:
