@@ -24,6 +24,7 @@ nav:
   - Deprecations: deprecations.md
   - Tutorials:
       - Measured response: tutorials/measured-response.md
+      - Laser-lock noise budget: tutorials/laser-lock-budget.md
   - Reference:
       - Overview: reference/index.md
       - Component: reference/component.md

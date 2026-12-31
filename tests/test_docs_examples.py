@@ -19,3 +19,8 @@ def _run_python_blocks(path: Path) -> None:
 def test_measured_response_example_runs():
     """The measured-response tutorial runs from its published listing."""
     _run_python_blocks(DOCS / "tutorials" / "measured-response.md")
+
+
+def test_laser_lock_budget_example_runs():
+    """The laser-lock noise budget tutorial runs from its published listing."""
+    _run_python_blocks(DOCS / "tutorials" / "laser-lock-budget.md")
