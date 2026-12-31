@@ -10,13 +10,13 @@ The same names are available from `loopkit`.
 
 ## Goal
 
-Keep each source on its own injection node, carry units through the path, and report the per-source ASD and the total at one observation node.
+Keep each source on its own injection node, carry units through the path, and report the per-source ASD, the total, a log-log plot, and an RMS table at one observation node.
 
 ## Scope
 
-In: `NoiseSource` and `NoiseBudget` in `loopkit/budget.py`.
+In: `NoiseSource`, `NoiseBudget`, `RmsContribution`, and `RmsTable` in `loopkit/budget.py`.
 
-Out: plots, RMS tables, resampling onto a second frequency grid, and `NPROLaserLock`. Those stay on later work. Each source already stores an optional `sps` so a later multi-rate path can resample without changing the constructor.
+Out: resampling onto a second frequency grid, and `NPROLaserLock`. Those stay on later work. Each source already stores an optional `sps` so a later multi-rate path can resample without changing the constructor.
 
 ## Behavior and conventions
 
@@ -53,6 +53,15 @@ on the budget grid. One source returns that source's contribution. An empty budg
 
 A single closed-loop source matches `LOOP.noise_propagation_asd` for the same `_from` and `_to`.
 
+```python
+ax = budget.plot()
+table = budget.rms_table(pass_band=None)
+```
+
+`plot()` draws each contribution ASD and the quadrature total on log-log axes and returns the `Axes`. Lines are labelled with the source names and `total`. The y-axis label is the observation unit with a `/sqrt(Hz)` suffix, or `1/sqrt(Hz)` when that unit is dimensionless. `ax=` draws on an existing axes. An empty budget raises `ValueError`.
+
+`rms_table(pass_band=None)` integrates each contribution and the total with `integral_rms` from `loopkit.dsp`. `pass_band` is `(f_min, f_max)` in hertz and is forwarded to that helper. The return is an `RmsTable`. `table.rows` is a tuple of `RmsContribution` records with `name`, `rms`, and `share`. `str(table)` is a text table of those rows plus the total. The share of source `i` is `rms_i**2 / total_rms**2`. Independent sources add in quadrature, so the shares of RMS power sum to one when the total RMS is positive. A zero total gives every source a share of zero. An empty budget raises `ValueError`. A bad `pass_band` raises from `integral_rms`.
+
 ## Example
 
 ```python
@@ -76,9 +85,12 @@ budget.add(NoiseSource("sensor noise", f, asd_sensor, inject="PD", unit="Hz"))
 contrib = budget.contributions()
 total = budget.total_asd()
 print(contrib["laser frequency"].shape, total.shape, budget.unit.unit_string())
+ax = budget.plot()
+print(budget.rms_table())
+print(budget.rms_table(pass_band=(0.5, 5.0)).rows)
 ```
 
-`contrib` holds one array per source, each of length 16. `total` is the quadrature sum of those arrays. The printed unit is `Hz`.
+`contrib` holds one array per source, each of length 16. `total` is the quadrature sum of those arrays. The printed unit is `Hz`. `plot()` opens a log-log figure with three lines. The printed table lists each source RMS, its share of the total RMS power, and the total. The shares of those two sources sum to one. The banded call returns the same two records integrated from 0.5 Hz to 5 Hz. Close the figure with `ax.figure.clf()` if you are not showing it.
 
 ## Key files
 
