@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import copy
 import logging
-import warnings
 from functools import partial
 from typing import Any, Callable, Dict, Literal, Optional, Sequence, Tuple, Union
 
@@ -62,13 +61,6 @@ from loopkit.loop import LOOP
 from loopkit.loopmath import add_transfer_function
 
 logger = logging.getLogger(__name__)
-
-_NPRO_PATH_OMITTED = object()
-
-_NPRO_PATH_IGNORED_WARNING = (
-    "NPROLaserLock.noise_propagation_asd currently ignores _from and _to. "
-    "LoopKit 2.0 will honor these path arguments."
-)
 
 # Type aliases
 ExtrapolateFpll = Tuple[bool, float, float]
@@ -378,6 +370,34 @@ class NPROLaserLock:
         self.temp.register_callback(self._update_Gf)
         self._update_Gf()
 
+    def _loop_for_noise_path(
+        self,
+        _from: Optional[str],
+        _to: Optional[str],
+    ) -> LOOP:
+        """Return the inner loop that owns the requested noise path."""
+        names = [name for name in (_from, _to) if name is not None]
+        pzt_ok = all(name in self.pzt.components_dict for name in names)
+        temp_ok = all(name in self.temp.components_dict for name in names)
+        if pzt_ok:
+            return self.pzt
+        if temp_ok:
+            return self.temp
+        for name in names:
+            if (
+                name not in self.pzt.components_dict
+                and name not in self.temp.components_dict
+            ):
+                if name == _from:
+                    raise ValueError(
+                        f"Starting component does not exist: {name!r}"
+                    )
+                raise ValueError(f"End component does not exist: {name!r}")
+        raise ValueError(
+            "Noise path nodes are not on the same inner loop: "
+            f"_from={_from!r}, _to={_to!r}"
+        )
+
     def _update_Gf(self) -> None:
         """Recompute combined forward transfer function from PZT and temp loops."""
         self.Gf: Callable[..., NDArray[np.complexfloating]] = partial(
@@ -399,8 +419,8 @@ class NPROLaserLock:
         f: ArrayLike,
         asd: ArrayLike,
         unit: Optional[Dimension] = None,
-        _from: Any = _NPRO_PATH_OMITTED,
-        _to: Any = _NPRO_PATH_OMITTED,
+        _from: Optional[str] = None,
+        _to: Optional[str] = None,
         view: bool = False,
         isTF: bool = True,
     ) -> Tuple[NDArray[np.floating], Dimension, Dict[str, Any], float]:
@@ -416,15 +436,15 @@ class NPROLaserLock:
         unit : Dimension, optional
             Unit of the input ASD. Default: dimensionless.
         _from : str, optional
-            Currently ignored. Passing it raises DeprecationWarning.
-            LoopKit 2.0 will honor this start node.
+            Starting component name on the PZT or temperature loop.
+            Used when a path is requested.
         _to : str, optional
-            Currently ignored. Passing it raises DeprecationWarning.
-            LoopKit 2.0 will honor this stop node.
+            Stopping component name (excluded). Passing `_from` or `_to`
+            selects that path on the inner loop that owns the nodes.
         view : bool, optional
-            Unused; kept for API compatibility.
+            Print propagation path information if True. Used for a path call.
         isTF : bool, optional
-            Unused; kept for API compatibility.
+            If True, compute a path with the point-to-point transfer function.
 
         Returns
         -------
@@ -437,11 +457,16 @@ class NPROLaserLock:
         rms : float
             RMS value of propagated ASD over [0, inf) Hz.
         """
-        if _from is not _NPRO_PATH_OMITTED or _to is not _NPRO_PATH_OMITTED:
-            warnings.warn(
-                _NPRO_PATH_IGNORED_WARNING,
-                DeprecationWarning,
-                stacklevel=2,
+        if _from is not None or _to is not None:
+            loop = self._loop_for_noise_path(_from, _to)
+            return loop.noise_propagation_asd(
+                f,
+                asd,
+                unit=unit,
+                _from=_from,
+                _to=_to,
+                view=view,
+                isTF=isTF,
             )
         if unit is None:
             unit = Dimension(dimensionless=True)
