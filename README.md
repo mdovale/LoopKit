@@ -1,5 +1,5 @@
 
-# loopkit
+# LoopKit control loops
 
 [![PyPI](https://img.shields.io/pypi/v/loopkit)](https://pypi.org/project/loopkit/)
 [![tests](https://github.com/mdovale/LoopKit/actions/workflows/tests.yml/badge.svg)](https://github.com/mdovale/LoopKit/actions/workflows/tests.yml)
