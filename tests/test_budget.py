@@ -393,3 +393,39 @@ def test_rms_table_empty_budget_raises():
     budget = NoiseBudget(_demo_loop(), f=F, observe="PD")
     with pytest.raises(ValueError, match="no sources"):
         budget.rms_table()
+
+
+def test_rms_power_shares_sum_to_one():
+    """Shares of RMS power add to one for independent sources."""
+    budget = _two_source_budget()
+    table = budget.rms_table()
+    shares = [row.share for row in table.rows]
+    assert sum(shares) == pytest.approx(1.0)
+    total_power = table.total_rms ** 2
+    for row in table.rows:
+        assert row.share == pytest.approx((row.rms ** 2) / total_power)
+
+
+def test_rms_power_shares_sum_to_one_on_a_pass_band():
+    """A frequency band still yields shares of RMS power that sum to one."""
+    budget = _two_source_budget()
+    full = budget.rms_table()
+    banded = budget.rms_table(pass_band=(0.5, 5.0))
+    assert sum(row.share for row in banded.rows) == pytest.approx(1.0)
+    assert banded.total_rms < full.total_rms
+    assert banded.pass_band == (0.5, 5.0)
+    contrib = budget.contributions()
+    for row in banded.rows:
+        expected = integral_rms(budget.f, contrib[row.name], pass_band=(0.5, 5.0))
+        assert row.rms == pytest.approx(expected)
+
+
+def test_single_source_rms_share_is_one():
+    """One source owns the whole RMS power."""
+    loop = _demo_loop()
+    budget = NoiseBudget(loop, f=F, observe="PD", output="closed")
+    budget.add(NoiseSource("laser frequency", F, ASD, inject="Plant", unit="Hz"))
+    table = budget.rms_table()
+    assert len(table.rows) == 1
+    assert table.rows[0].share == pytest.approx(1.0)
+    assert table.rows[0].rms == pytest.approx(table.total_rms)
