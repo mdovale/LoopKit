@@ -1,7 +1,7 @@
 schema_version: 1
 
 context:
-  version: "1.1.0"
+  version: "2.0.0"
 
 package:
   name: loopkit
@@ -9,8 +9,8 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/l/loopkit/loopkit-${{ version }}.tar.gz
-  # PLACEHOLDER: 1.1.0 is not on PyPI yet (latest published sdist is 1.0.1).
-  # Replace this value with the SHA256 of loopkit-1.1.0.tar.gz from
+  # PLACEHOLDER: 2.0.0 is not on PyPI yet (latest published sdist is 1.0.1).
+  # Replace this value with the SHA256 of loopkit-2.0.0.tar.gz from
   # https://pypi.org/project/loopkit/#files before submitting to staged-recipes.
   sha256: 0000000000000000000000000000000000000000000000000000000000000000
 
