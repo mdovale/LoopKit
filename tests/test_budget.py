@@ -11,7 +11,7 @@ from loopkit.components import IIRFilterComponent
 from loopkit.dimension import Dimension
 from loopkit.dsp import integral_rms
 from loopkit.loop import LOOP
-from loopkit.loops import PLL
+from loopkit.loops import MultiRateLaserLock, PLL
 
 
 F = np.logspace(-1, 1, 16)
@@ -544,3 +544,50 @@ def test_quantization_noise_follows_a_gain_after_the_filter():
     np.testing.assert_allclose(
         budget.total_asd(), gain * _rounding_asd(SPS, fractional_bits)
     )
+
+
+SPS_LOOP = 20e6
+SPS_ADC = 40e6
+F_LOCK = np.logspace(2, 6, 24)
+ASD_LOCK = np.linspace(2e-4, 1.5e-3, F_LOCK.size)
+
+
+def _multirate_lock(**kwargs):
+    params = dict(sps_loop=SPS_LOOP, Amp=0.5, Kp=5000.0, Ki=4000.0)
+    params.update(kwargs)
+    return MultiRateLaserLock(**params)
+
+
+def test_multirate_budget_uses_the_adc_rate_on_the_iir():
+    """The ADC-side IIR is evaluated at sps_adc, not at the loop rate."""
+    lock = _multirate_lock(sps_adc=SPS_ADC)
+    iir = lock.components_dict["IIR"]
+    assert iir.sps == pytest.approx(SPS_ADC)
+    wrong_rate = Component("IIR", lock.sps, nume=iir.nume, deno=iir.deno)
+    assert not np.allclose(iir.TF(f=F_LOCK), wrong_rate.TF(f=F_LOCK))
+
+    budget = NoiseBudget(lock, f=F_LOCK, observe="PIII", output="open")
+    budget.add(NoiseSource("adc", F_LOCK, ASD_LOCK, inject="PD"))
+    path = (
+        lock.components_dict["PD"].TF(f=F_LOCK)
+        * iir.TF(f=F_LOCK)
+        * lock.components_dict["RateTransition"].TF(f=F_LOCK)
+    )
+    np.testing.assert_allclose(
+        budget.contributions()["adc"],
+        np.abs(path) * ASD_LOCK,
+        rtol=1e-12,
+        atol=0.0,
+    )
+    wrong_path = (
+        lock.components_dict["PD"].TF(f=F_LOCK)
+        * wrong_rate.TF(f=F_LOCK)
+        * lock.components_dict["RateTransition"].TF(f=F_LOCK)
+    )
+    assert not np.allclose(
+        budget.contributions()["adc"],
+        np.abs(wrong_path) * ASD_LOCK,
+        rtol=1e-6,
+        atol=0.0,
+    )
+

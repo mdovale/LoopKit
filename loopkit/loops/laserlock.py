@@ -629,12 +629,18 @@ class MultiRateLaserLock(LOOP):
         else:
             comps = compo_list
             unit = comps[0].unit
-            composite = Component("path", self.sps, np.array([1.0]), np.array([1.0]), unit=unit)
+            for component in comps[1:]:
+                unit = unit * component.unit
+            composite = Component(
+                "path", self.sps, np.array([1.0]), np.array([1.0]), unit=unit
+            )
+
             def _tf(f, c=comps):
                 val = np.ones(np.atleast_1d(f).shape, dtype=complex)
                 for x in c:
                     val *= x.TF(f=f)
                 return val
+
             composite.TF = _tf
             out = composite
         if view:

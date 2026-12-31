@@ -307,6 +307,20 @@ def _grids_match(left: NDArray[np.floating], right: NDArray[np.floating]) -> boo
     return left.shape == right.shape and np.array_equal(left, right)
 
 
+def _component_unit(component: Any) -> Dimension:
+    unit = getattr(component, "unit", None)
+    if unit is None:
+        return Dimension(dimensionless=True)
+    return unit
+
+
+def _series_unit(components: list) -> Dimension:
+    unit = Dimension(dimensionless=True)
+    for component in components:
+        unit = unit * _component_unit(component)
+    return unit
+
+
 class NoiseBudget:
     """Collect independent noise sources and evaluate them at one loop node.
 
@@ -336,11 +350,11 @@ class NoiseBudget:
 
     Notes
     -----
-    Each source keeps its own optional ``sps``. Propagation currently evaluates
-    the loop on ``f`` and requires every source grid to match ``f``. A later
-    multi-rate path can resample a source whose ``sps`` differs from the
-    observation node. ``plot()`` draws each contribution and the total.
-    ``rms_table()`` integrates those spectra with ``integral_rms``.
+    Each source keeps its own optional ``sps``. Propagation evaluates every
+    component on the path at that component's own sample rate, so a path can
+    cross a rate transition. Every source grid must still match ``f``.
+    ``plot()`` draws each contribution and the total. ``rms_table()``
+    integrates those spectra with ``integral_rms``.
     """
 
     def __init__(
@@ -522,30 +536,34 @@ class NoiseBudget:
 
     def _path_tf(self, inject: str) -> NDArray[np.complexfloating]:
         closed = self.output == "closed"
-        if closed:
-            return np.asarray(
-                self.loop.point_to_point_tf(
-                    self.f, _from=inject, _to=self.observe, closed=True
-                )
-            )
-        if self.observe is None:
+        if not closed and self.observe is None:
             return np.ones(self.f.shape, dtype=complex)
-        if inject == self.observe:
-            return np.asarray(self.loop.Gf(f=self.f))
-        components, _path = self.loop.collect_components(inject, self.observe)
-        return np.asarray(self.loop.tf_series(f=self.f, components=components))
+        path_tf = self._series_tf(self._path_components(inject))
+        if not closed:
+            return path_tf
+        loop_tf = self._series_tf(list(self.loop.components_dict.values()))
+        return path_tf / (1 + loop_tf)
 
     def _path_unit(self, inject: str) -> Dimension:
         closed = self.output == "closed"
         if self.observe is None and not closed:
             return Dimension(dimensionless=True)
-        component = self.loop.point_to_point_component(
-            _from=inject, _to=self.observe, closed=closed
-        )
-        unit = getattr(component, "unit", None)
-        if unit is None:
-            return Dimension(dimensionless=True)
+        if closed and self.observe is not None and inject == self.observe:
+            return _component_unit(getattr(self.loop, "Hc", None))
+        unit = _series_unit(self._path_components(inject))
+        if closed:
+            unit = unit * _component_unit(getattr(self.loop, "Ec", None))
         return unit
+
+    def _path_components(self, inject: str) -> list:
+        components, _path = self.loop.collect_components(inject, self.observe)
+        return list(components)
+
+    def _series_tf(self, components: list) -> NDArray[np.complexfloating]:
+        tf = np.ones(self.f.shape, dtype=complex)
+        for component in components:
+            tf *= np.asarray(component.TF(f=self.f))
+        return tf
 
     def _require_matching_units(self, propagated: Dict[str, tuple]) -> None:
         units = [unit for _asd, unit in propagated.values()]
