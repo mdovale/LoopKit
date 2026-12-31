@@ -35,7 +35,6 @@
 #
 from __future__ import annotations
 
-import warnings
 from functools import partial
 from typing import Any, Literal, Optional, Tuple
 
@@ -53,16 +52,6 @@ from loopkit.components._validation import (
 )
 
 
-_GAIN_SCALE_OMITTED = object()
-
-_GAIN_SCALE_OMITTED_WARNING = (
-    "Controller gains are interpreted as log2 exponents because gain_scale "
-    "was omitted. Pass gain_scale='log2' to keep this behavior, or "
-    "gain_scale='linear' to use direct gain values. LoopKit 2.0 will default "
-    "gain_scale to 'linear'."
-)
-
-
 def _validate_gain_scale(value: str) -> Literal["log2", "linear"]:
     """Validate gain_scale is 'log2' or 'linear'."""
     if value not in ("log2", "linear"):
@@ -70,18 +59,6 @@ def _validate_gain_scale(value: str) -> Literal["log2", "linear"]:
             f"gain_scale must be 'log2' or 'linear', got {value!r}"
         )
     return value
-
-
-def _resolve_gain_scale(gain_scale: Any) -> Literal["log2", "linear"]:
-    """Return the gain scale, warning when the caller left it implicit."""
-    if gain_scale is _GAIN_SCALE_OMITTED:
-        warnings.warn(
-            _GAIN_SCALE_OMITTED_WARNING,
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        return "log2"
-    return _validate_gain_scale(gain_scale)
 
 
 def _effective_gain(name: str, value: float, gain_scale: str) -> float:
@@ -113,10 +90,8 @@ class PIControllerComponent(Component):
     Ki : float
         Integral gain. Interpretation depends on gain_scale.
     gain_scale : str, optional
-        - "log2": Kp, Ki are log₂ exponents (gain = 2^Kp). Current default.
-        - "linear": Kp, Ki are direct gain values.
-        Omitting gain_scale keeps the log2 interpretation and raises
-        DeprecationWarning. LoopKit 2.0 will default to "linear".
+        - "linear": Kp, Ki are direct gain values. Default.
+        - "log2": Kp, Ki are log₂ exponents (gain = 2^Kp).
 
     Attributes
     ----------
@@ -132,10 +107,10 @@ class PIControllerComponent(Component):
         sps: float,
         Kp: float,
         Ki: float,
-        gain_scale: Any = _GAIN_SCALE_OMITTED,
+        gain_scale: Literal["log2", "linear"] = "linear",
     ) -> None:
         sps_f = _validate_positive("sps", sps)
-        self._gain_scale = _resolve_gain_scale(gain_scale)
+        self._gain_scale = _validate_gain_scale(gain_scale)
         self._Kp = _effective_gain("Kp", Kp, self._gain_scale)
         self._Ki = _effective_gain("Ki", Ki, self._gain_scale)
         p_comp = Component(
@@ -238,10 +213,8 @@ class DoubleIntegratorComponent(Component):
     extrapolate : tuple(bool, float)
         (Enable extrapolation, transition frequency)
     gain_scale : str, optional
-        - "log2": Ki, Kii are log₂ exponents (gain = 2^Ki). Current default.
-        - "linear": Ki, Kii are direct gain values.
-        Omitting gain_scale keeps the log2 interpretation and raises
-        DeprecationWarning. LoopKit 2.0 will default to "linear".
+        - "linear": Ki, Kii are direct gain values. Default.
+        - "log2": Ki, Kii are log₂ exponents (gain = 2^Ki).
 
     Attributes
     ----------
@@ -258,11 +231,11 @@ class DoubleIntegratorComponent(Component):
         Ki: float,
         Kii: float,
         extrapolate: Tuple[bool, float],
-        gain_scale: Any = _GAIN_SCALE_OMITTED,
+        gain_scale: Literal["log2", "linear"] = "linear",
     ) -> None:
         sps_f = _validate_positive("sps", sps)
         self._extrapolate: Tuple[bool, float] = _validate_extrapolate(extrapolate)
-        self._gain_scale = _resolve_gain_scale(gain_scale)
+        self._gain_scale = _validate_gain_scale(gain_scale)
         self._Ki = _effective_gain("Ki", Ki, self._gain_scale)
         self._Kii = _effective_gain("Kii", Kii, self._gain_scale)
         i_comp = Component(
@@ -406,10 +379,8 @@ class PIIControllerComponent(Component):
     extrapolate : tuple(bool, float)
         Tuple (enable_extrapolation, transition_frequency) for the double integrator.
     gain_scale : str, optional
-        - "log2": gains are log₂ exponents (gain = 2^Kp). Current default.
-        - "linear": gains are direct gain values.
-        Omitting gain_scale keeps the log2 interpretation and raises
-        DeprecationWarning. LoopKit 2.0 will default to "linear".
+        - "linear": gains are direct gain values. Default.
+        - "log2": gains are log₂ exponents (gain = 2^Kp).
 
     Attributes
     ----------
@@ -429,11 +400,11 @@ class PIIControllerComponent(Component):
         Ki: float,
         Kii: float,
         extrapolate: Tuple[bool, float] = (False, 1e2),
-        gain_scale: Any = _GAIN_SCALE_OMITTED,
+        gain_scale: Literal["log2", "linear"] = "linear",
     ) -> None:
         sps_f = _validate_positive("sps", sps)
         self._extrapolate: Tuple[bool, float] = _validate_extrapolate(extrapolate)
-        self._gain_scale = _resolve_gain_scale(gain_scale)
+        self._gain_scale = _validate_gain_scale(gain_scale)
         self._Kp = _effective_gain("Kp", Kp, self._gain_scale)
         self._Ki = _effective_gain("Ki", Ki, self._gain_scale)
         self._Kii = _effective_gain("Kii", Kii, self._gain_scale)

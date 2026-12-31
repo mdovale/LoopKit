@@ -4,22 +4,18 @@ LoopKit 1.1 warns about behaviors that 2.0 will change. Each warning is a `Depre
 
 ## Controller `gain_scale`
 
-`PIControllerComponent`, `DoubleIntegratorComponent`, and `PIIControllerComponent` still treat omitted gains as log2 exponents (`linear = 2**exponent`). Omitting `gain_scale` raises:
+Done in 2.0. `PIControllerComponent`, `DoubleIntegratorComponent`, and `PIIControllerComponent` treat omitted `gain_scale` as `"linear"`. Direct gain values are the default, and omitting `gain_scale` raises no warning.
 
-```
-Controller gains are interpreted as log2 exponents because gain_scale was omitted. Pass gain_scale='log2' to keep this behavior, or gain_scale='linear' to use direct gain values. LoopKit 2.0 will default gain_scale to 'linear'.
-```
-
-Replacement: pass `gain_scale="log2"` to keep the current interpretation, or `gain_scale="linear"` to pass direct gains. Explicit `gain_scale` raises no warning. LoopKit 2.0 will default `gain_scale` to `"linear"`.
+Pass `gain_scale="log2"` to keep the 1.x interpretation, where a gain `g` means a linear gain of `2**g`.
 
 ```python
 from loopkit.components import PIControllerComponent
 
-# Current 1.0 result, with a warning:
-# PIControllerComponent("PI", sps, Kp=3, Ki=1)
+# 2.0 default: Kp and Ki are linear gains
+linear = PIControllerComponent("PI", sps, Kp=8, Ki=2)
 
+# 1.x interpretation: Kp and Ki are log2 exponents
 pi = PIControllerComponent("PI", sps, Kp=3, Ki=1, gain_scale="log2")
-linear = PIControllerComponent("PI", sps, Kp=8, Ki=2, gain_scale="linear")
 ```
 
 ## Noise start node `"PD"`

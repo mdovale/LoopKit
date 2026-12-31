@@ -1,6 +1,6 @@
 # Controllers
 
-Digital PI, double integrator, P+I+II, and the two Moku PID blocks. Gains that are documented as log2 exponents use `linear = 2**exponent`. The property that reads the gain returns the linear value. The setter still expects the exponent, except where `gain_scale="linear"`.
+Digital PI, double integrator, P+I+II, and the two Moku PID blocks. Gains that are documented as log2 exponents use `linear = 2**exponent`. The property that reads the gain returns the linear value. The setter uses the same `gain_scale` as the constructor: linear gains by default, or log2 exponents when `gain_scale="log2"`.
 
 ```python
 from loopkit.components import (
@@ -24,27 +24,27 @@ Out: `gain_for_crossover_frequency`, which chooses the log2 exponents. That func
 
 ## Behavior and conventions
 
-`sps` must be positive. Non-numeric gains raise `TypeError`. `gain_scale` other than `"log2"` or `"linear"` raises `ValueError`. Omitting `gain_scale` keeps the log2 interpretation and raises `DeprecationWarning`. See [Deprecations](../deprecations.md).
+`sps` must be positive. Non-numeric gains raise `TypeError`. `gain_scale` other than `"log2"` or `"linear"` raises `ValueError`. Omitting `gain_scale` uses `"linear"`. See [Deprecations](../deprecations.md).
 
 ### PIControllerComponent
 
 ```python
-PIControllerComponent(name, sps, Kp, Ki, gain_scale="log2")
+PIControllerComponent(name, sps, Kp, Ki, gain_scale="linear")
 
-Omitting `gain_scale` still uses `"log2"` and warns.
+Omitting `gain_scale` uses `"linear"`.
 ```
 
 The transfer function is `Kp_lin + Ki_lin / (1 - z**(-1))`. The unit is `cycle/(s*rad)`.
 
-With `gain_scale="log2"` (the default), the constructor and the setters interpret `Kp` and `Ki` as log2 exponents, and the properties return `2**exponent`. With `gain_scale="linear"`, both the arguments and the properties are the linear gains. Changing `gain_scale` does not convert the stored linear gains. `MultiRateLaserLock` uses `gain_scale="linear"`. `PLL` uses the default and passes integer bit shifts.
+With `gain_scale="linear"` (the default), the constructor, the setters, and the properties use the linear gains. With `gain_scale="log2"`, the constructor and the setters interpret `Kp` and `Ki` as log2 exponents, and the properties return `2**exponent`. Changing `gain_scale` does not convert the stored linear gains. `MultiRateLaserLock` uses `gain_scale="linear"`. `PLL` passes `gain_scale="log2"` and integer bit shifts.
 
 ### DoubleIntegratorComponent
 
 ```python
-DoubleIntegratorComponent(name, sps, Ki, Kii, extrapolate, gain_scale="log2")
+DoubleIntegratorComponent(name, sps, Ki, Kii, extrapolate, gain_scale="linear")
 ```
 
-`Ki` and `Kii` are log2 exponents unless `gain_scale="linear"`. Omitting `gain_scale` warns. The response is
+`Ki` and `Kii` are linear gains unless `gain_scale="log2"`. The response is
 
 ```
 Ki_lin / (1 - z**(-1))  +  Kii_lin / (1 - z**(-1))**2
@@ -55,10 +55,10 @@ Ki_lin / (1 - z**(-1))  +  Kii_lin / (1 - z**(-1))**2
 ### PIIControllerComponent
 
 ```python
-PIIControllerComponent(name, sps, Kp, Ki, Kii, extrapolate=(False, 1e2), gain_scale="log2")
+PIIControllerComponent(name, sps, Kp, Ki, Kii, extrapolate=(False, 1e2), gain_scale="linear")
 ```
 
-Log2 exponents for all three gains unless `gain_scale="linear"`. Omitting `gain_scale` warns. The response is the PI sum plus `Kii_lin / (1 - z**(-1))**2`, with the same extrapolation rule on the double-integrator term. The unit is `cycle/(s*rad)`. Properties return linear gains.
+Linear gains for all three values unless `gain_scale="log2"`. The response is the PI sum plus `Kii_lin / (1 - z**(-1))**2`, with the same extrapolation rule on the double-integrator term. The unit is `cycle/(s*rad)`. Properties return linear gains.
 
 ### MokuPIDController
 
