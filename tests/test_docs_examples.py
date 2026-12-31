@@ -24,3 +24,18 @@ def test_measured_response_example_runs():
 def test_laser_lock_budget_example_runs():
     """The laser-lock noise budget tutorial runs from its published listing."""
     _run_python_blocks(DOCS / "tutorials" / "laser-lock-budget.md")
+
+
+def test_pll_demo_example_runs():
+    """The PLL tutorial runs from its published listing."""
+    _run_python_blocks(DOCS / "tutorials" / "pll-demo.md")
+
+
+def test_laser_lock_example_runs():
+    """The laser-lock tutorial runs from its published listing."""
+    _run_python_blocks(DOCS / "tutorials" / "laser-lock.md")
+
+
+def test_rate_transition_example_runs():
+    """The rate-transition tutorial runs from its published listing."""
+    _run_python_blocks(DOCS / "tutorials" / "rate-transition.md")
