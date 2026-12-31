@@ -9,7 +9,7 @@ from loopkit.loops import PLL, LaserLock, MultiRateLaserLock, MokuLaserLock, NPR
 import loopkit.loopmath as lm
 ```
 
-The 1.1 deprecation warnings and their replacements are listed in [Deprecations](../deprecations.md).
+The breaking changes from 1.x to 2.0 are listed in the [migration guide](../migration.md). The 1.1 warnings that named those changes are listed in [Deprecations](../deprecations.md).
 
 `import loopkit` also installs the old module paths `loopkit.pll`, `loopkit.mokulaserlock`, and `loopkit.nprolaserlock`. Those names are the modules under `loopkit.loops`.
 
