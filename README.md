@@ -84,7 +84,7 @@ p_log2_gain = lm.db_to_log2_gain(15)
 i_log2_gain = lm.gain_for_crossover_frequency(p_log2_gain, sps, 1e5, kind='I')
 
 # Define PI controller component with those gains
-controller = PIControllerComponent("Controller", sps=sps, Kp=p_log2_gain, Ki=i_log2_gain)
+controller = PIControllerComponent("Controller", sps=sps, Kp=p_log2_gain, Ki=i_log2_gain, gain_scale="log2")
 
 # Build the loop
 loop = LOOP(sps, [plant, sensor, controller], name="My Loop")

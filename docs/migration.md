@@ -59,7 +59,7 @@ controller = PIControllerComponent(
 )
 ```
 
-The same 1.x call without `gain_scale` appears in the README example. On 2.0 that constructor needs `gain_scale="log2"`, or the log2 exponents rewritten as linear gains.
+The README example uses the same log2 exponents and passes `gain_scale="log2"`.
 
 `PLL` still constructs its PI block with `gain_scale="log2"` and integer bit shifts. `NPROLaserLock` still passes log2 exponents into its double integrators and PI blocks. Those constructors did not change.
 
