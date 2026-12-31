@@ -920,3 +920,52 @@ def test_bands_from_sweep_reject_short_or_unknown_sweeps():
     empty = NoiseBudget(_gain_loop(), f=F, observe="PD")
     with pytest.raises(ValueError, match="no sources"):
         empty.bands_from_sweep("Gain_gain", [0.9, 1.1])
+
+
+def _ensemble_coverage(samples, band):
+    stacked = np.vstack(samples)
+    inside = (stacked >= band.lower) & (stacked <= band.upper)
+    return float(np.mean(inside))
+
+
+def _spectra_for_response(response):
+    budget = _frd_budget(response)
+    return budget.contributions(), budget.total_asd()
+
+
+def test_band_coverage_on_synthetic_spread():
+    """A synthetic FRD spread reports coverage near the chosen percentile width."""
+    nominal = np.ones(F.shape, dtype=complex)
+    budget = _frd_budget(nominal)
+    rng = np.random.default_rng(0)
+    scales = 1.0 + 0.15 * rng.normal(size=101)
+    responses = _scaled_responses(nominal, scales)
+    bands = budget.bands_from_responses("Plant", responses)
+
+    contrib_samples = {name: [] for name in bands.contributions}
+    total_samples = []
+    for response in responses:
+        contrib, total = _spectra_for_response(response)
+        for name, asd in contrib.items():
+            contrib_samples[name].append(asd)
+        total_samples.append(total)
+
+    expected = (bands.percentiles[2] - bands.percentiles[0]) / 100.0
+    total_coverage = _ensemble_coverage(total_samples, bands.total)
+    assert total_coverage == pytest.approx(expected, abs=0.05), (
+        f"total coverage {total_coverage:.3f} is not near {expected:.3f}"
+    )
+    for name, band in bands.contributions.items():
+        coverage = _ensemble_coverage(contrib_samples[name], band)
+        assert coverage == pytest.approx(expected, abs=0.05), (
+            f"{name} coverage {coverage:.3f} is not near {expected:.3f}"
+        )
+
+    wide = budget.bands_from_responses(
+        "Plant", responses, percentiles=(5.0, 50.0, 95.0)
+    )
+    wide_coverage = _ensemble_coverage(total_samples, wide.total)
+    assert wide_coverage > total_coverage
+    nominal_total = budget.total_asd()
+    assert np.all(bands.total.lower <= nominal_total + 1e-15)
+    assert np.all(nominal_total <= bands.total.upper + 1e-15)
