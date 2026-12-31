@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import warnings
 from functools import partial
 from typing import Any, Callable, Dict, Literal, Optional, Sequence, Tuple, Union
 
@@ -61,6 +62,13 @@ from loopkit.loop import LOOP
 from loopkit.loopmath import add_transfer_function
 
 logger = logging.getLogger(__name__)
+
+_NPRO_PATH_OMITTED = object()
+
+_NPRO_PATH_IGNORED_WARNING = (
+    "NPROLaserLock.noise_propagation_asd currently ignores _from and _to. "
+    "LoopKit 2.0 will honor these path arguments."
+)
 
 # Type aliases
 ExtrapolateFpll = Tuple[bool, float, float]
@@ -391,8 +399,8 @@ class NPROLaserLock:
         f: ArrayLike,
         asd: ArrayLike,
         unit: Optional[Dimension] = None,
-        _from: str = "PD",
-        _to: Optional[str] = None,
+        _from: Any = _NPRO_PATH_OMITTED,
+        _to: Any = _NPRO_PATH_OMITTED,
         view: bool = False,
         isTF: bool = True,
     ) -> Tuple[NDArray[np.floating], Dimension, Dict[str, Any], float]:
@@ -408,9 +416,11 @@ class NPROLaserLock:
         unit : Dimension, optional
             Unit of the input ASD. Default: dimensionless.
         _from : str, optional
-            Unused; kept for API compatibility.
+            Currently ignored. Passing it raises DeprecationWarning.
+            LoopKit 2.0 will honor this start node.
         _to : str, optional
-            Unused; kept for API compatibility.
+            Currently ignored. Passing it raises DeprecationWarning.
+            LoopKit 2.0 will honor this stop node.
         view : bool, optional
             Unused; kept for API compatibility.
         isTF : bool, optional
@@ -427,6 +437,12 @@ class NPROLaserLock:
         rms : float
             RMS value of propagated ASD over [0, inf) Hz.
         """
+        if _from is not _NPRO_PATH_OMITTED or _to is not _NPRO_PATH_OMITTED:
+            warnings.warn(
+                _NPRO_PATH_IGNORED_WARNING,
+                DeprecationWarning,
+                stacklevel=2,
+            )
         if unit is None:
             unit = Dimension(dimensionless=True)
         TF = self.Gf(f=f)
