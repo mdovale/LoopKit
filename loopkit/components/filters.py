@@ -36,7 +36,8 @@
 """Low-pass filter components for control loops."""
 from __future__ import annotations
 
-from typing import Any, Dict
+from dataclasses import dataclass
+from typing import Any, Dict, Optional
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -348,6 +349,293 @@ def iir_from_sos(
     return nume, deno
 
 
+_ROUNDING_MODES = ("nearest", "floor", "trunc")
+_MAX_WORD_LENGTH = 64
+
+
+def _validate_word_length(word_length: int) -> int:
+    if isinstance(word_length, bool) or not isinstance(word_length, (int, np.integer)):
+        raise TypeError(
+            f"word_length must be int, got {type(word_length).__name__}"
+        )
+    value = int(word_length)
+    if value < 2 or value > _MAX_WORD_LENGTH:
+        raise ValueError(
+            f"word_length must be in [2, {_MAX_WORD_LENGTH}], got {value}"
+        )
+    return value
+
+
+def _validate_fractional_bits(fractional_bits: int, word_length: int) -> int:
+    if isinstance(fractional_bits, bool) or not isinstance(
+        fractional_bits, (int, np.integer)
+    ):
+        raise TypeError(
+            "fractional_bits must be int, got "
+            f"{type(fractional_bits).__name__}"
+        )
+    value = int(fractional_bits)
+    if value < 0 or value > word_length - 1:
+        raise ValueError(
+            "fractional_bits must be in "
+            f"[0, word_length-1={word_length - 1}], got {value}"
+        )
+    return value
+
+
+def _validate_rounding(rounding: str) -> str:
+    if not isinstance(rounding, str):
+        raise TypeError(f"rounding must be str, got {type(rounding).__name__}")
+    if rounding not in _ROUNDING_MODES:
+        raise ValueError(
+            "rounding must be one of "
+            f"{_ROUNDING_MODES}, got {rounding!r}"
+        )
+    return rounding
+
+
+def _fixed_point_codes(
+    values: np.ndarray,
+    fractional_bits: int,
+    rounding: str,
+) -> np.ndarray:
+    scale = float(2 ** fractional_bits)
+    scaled = values * scale
+    if rounding == "nearest":
+        # Half-way cases round away from zero.
+        codes = np.copysign(np.floor(np.abs(scaled) + 0.5), scaled)
+    elif rounding == "floor":
+        codes = np.floor(scaled)
+    else:
+        codes = np.trunc(scaled)
+    return codes
+
+
+def quantize_fixed_point(
+    values: ArrayLike,
+    word_length: int,
+    fractional_bits: int,
+    rounding: str = "nearest",
+) -> np.ndarray:
+    """
+    Quantize real values onto a signed two's-complement fixed-point grid.
+
+    The format is Qm.n with ``word_length`` bits in total, one sign bit, and
+    ``fractional_bits`` bits after the binary point. The integer magnitude
+    width is ``word_length - 1 - fractional_bits``. The least significant bit
+    is ``2**(-fractional_bits)``. Representable values run from
+    ``-2**(word_length-1-fractional_bits)`` to
+    ``(2**(word_length-1)-1) * 2**(-fractional_bits)``.
+
+    Parameters
+    ----------
+    values : array_like
+        Real coefficients or samples to quantize.
+    word_length : int
+        Total bits, including the sign bit. Must be in ``[2, 64]``.
+    fractional_bits : int
+        Bits to the right of the binary point. Must be in
+        ``[0, word_length-1]``.
+    rounding : {"nearest", "floor", "trunc"}, optional
+        ``nearest`` rounds half away from zero. ``floor`` rounds toward
+        -inf. ``trunc`` rounds toward zero. Default ``nearest``.
+
+    Returns
+    -------
+    ndarray
+        Quantized values as floats on the fixed-point grid.
+
+    Raises
+    ------
+    ValueError
+        If a rounded code falls outside the signed word. Overflow is
+        reported; the value is not wrapped.
+    """
+    word_length_i = _validate_word_length(word_length)
+    fractional_bits_i = _validate_fractional_bits(fractional_bits, word_length_i)
+    rounding_s = _validate_rounding(rounding)
+
+    arr = np.atleast_1d(np.asarray(values, dtype=float))
+    if arr.size == 0:
+        raise ValueError("values must be non-empty")
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("values must be finite")
+
+    codes = _fixed_point_codes(arr, fractional_bits_i, rounding_s)
+    min_code = -(1 << (word_length_i - 1))
+    max_code = (1 << (word_length_i - 1)) - 1
+    overflow = (codes < min_code) | (codes > max_code)
+    if np.any(overflow):
+        bad = np.flatnonzero(np.ravel(overflow))
+        details = ", ".join(
+            f"index {int(i)} value {float(arr.reshape(-1)[i])}"
+            for i in bad
+        )
+        raise ValueError(
+            "fixed-point overflow for "
+            f"word_length={word_length_i}, fractional_bits={fractional_bits_i}: "
+            f"{details}"
+        )
+    scale = float(2 ** fractional_bits_i)
+    return (codes / scale).reshape(arr.shape)
+
+
+def quantize_sos(
+    sos: ArrayLike,
+    word_length: int,
+    fractional_bits: int,
+    rounding: str = "nearest",
+) -> np.ndarray:
+    """
+    Quantize one SOS section ``[b0, b1, b2, a0, a1, a2]``.
+
+    Quantization is applied to the six coefficients as supplied. It does not
+    divide by ``a0`` and it does not apply ``input_scale`` or
+    ``output_scale``. Those steps stay in :func:`iir_from_sos`, and they run
+    on the quantized coefficients. Integer-scaled SOS values, such as the
+    Simulink ``sosScaled26`` words, therefore use ``fractional_bits=0``.
+    Normalized floating SOS values need enough integer bits for the largest
+    coefficient; a numerator tap of 2 does not fit in a format whose range
+    stops at 1.
+
+    Parameters
+    ----------
+    sos : array_like
+        Second-order section coefficients. At least six entries are required.
+        The first six are quantized.
+    word_length : int
+        Total bits of the signed fixed-point word, including the sign bit.
+    fractional_bits : int
+        Fractional bits of that word.
+    rounding : {"nearest", "floor", "trunc"}, optional
+        Rounding mode. Default ``nearest`` (half away from zero).
+
+    Returns
+    -------
+    ndarray
+        Quantized ``[b0, b1, b2, a0, a1, a2]``.
+    """
+    sos_arr = np.atleast_1d(np.asarray(sos, dtype=float))
+    if sos_arr.size < 6:
+        raise ValueError("sos must have at least 6 elements [b0,b1,b2,a0,a1,a2]")
+    quantized = quantize_fixed_point(
+        sos_arr[:6], word_length, fractional_bits, rounding=rounding
+    )
+    return np.asarray(quantized, dtype=float)
+
+
+@dataclass(frozen=True)
+class SOSQuantization:
+    """
+    Coefficient-quantization record for one SOS section.
+
+    ``residual`` is ``sos_quantized - sos``. ``rounding_noise`` is left
+    unset. A later arithmetic rounding-noise model can attach there; this
+    record only stores the coefficient grid.
+    """
+
+    word_length: int
+    fractional_bits: int
+    rounding: str
+    sos: np.ndarray
+    sos_quantized: np.ndarray
+    residual: np.ndarray
+    rounding_noise: Optional[Any] = None
+
+
+@dataclass(frozen=True)
+class SOSResponseError:
+    """Magnitude and phase deviation between two SOS frequency responses."""
+
+    frequencies: np.ndarray
+    mag_db: np.ndarray
+    phase_deg: np.ndarray
+    max_mag_db: float
+    max_phase_deg: float
+
+
+def _default_response_frequencies(sps: float) -> np.ndarray:
+    nyquist = 0.5 * float(sps)
+    return np.geomspace(nyquist * 1e-4, nyquist * 0.9, 256)
+
+
+def sos_quantization_error(
+    sos: ArrayLike,
+    sps: float,
+    word_length: int,
+    fractional_bits: int,
+    frequencies: Optional[ArrayLike] = None,
+    input_scale: float = 1.0,
+    output_scale: float = 1.0,
+    rounding: str = "nearest",
+) -> SOSResponseError:
+    """
+    Compare the float and quantized SOS frequency responses.
+
+    Both filters are built with :func:`iir_from_sos`, so ``input_scale`` and
+    ``output_scale`` are applied after coefficient quantization. The returned
+    ``max_mag_db`` is the largest absolute change in ``20*log10(|H|)`` on
+    bins where both magnitudes are positive. ``max_phase_deg`` is the largest
+    absolute wrapped phase difference, in degrees.
+
+    Parameters
+    ----------
+    sos : array_like
+        Floating SOS coefficients ``[b0, b1, b2, a0, a1, a2]``.
+    sps : float
+        Sample rate in Hz.
+    word_length : int
+        Total bits of the signed fixed-point word.
+    fractional_bits : int
+        Fractional bits of that word.
+    frequencies : array_like, optional
+        Frequency grid in Hz. Default is a geometric grid below Nyquist.
+    input_scale, output_scale : float, optional
+        Same scale factors as :func:`iir_from_sos`.
+    rounding : {"nearest", "floor", "trunc"}, optional
+        Rounding mode used for the quantized coefficients.
+
+    Returns
+    -------
+    SOSResponseError
+    """
+    sps_f = _validate_positive("sps", sps)
+    if frequencies is None:
+        freq = _default_response_frequencies(sps_f)
+    else:
+        freq = np.atleast_1d(np.asarray(frequencies, dtype=float))
+        if freq.size == 0:
+            raise ValueError("frequencies must be non-empty")
+
+    sos_q = quantize_sos(sos, word_length, fractional_bits, rounding=rounding)
+    nume_f, deno_f = iir_from_sos(sos, input_scale, output_scale)
+    nume_q, deno_q = iir_from_sos(sos_q, input_scale, output_scale)
+    float_filt = IIRFilterComponent("float", sps_f, nume_f, deno_f)
+    quant_filt = IIRFilterComponent("quant", sps_f, nume_q, deno_q)
+
+    href = np.asarray(float_filt.TF(f=freq))
+    hq = np.asarray(quant_filt.TF(f=freq))
+    mag_f = np.abs(href)
+    mag_q = np.abs(hq)
+    mag_db = np.full(freq.shape, np.nan, dtype=float)
+    positive = (mag_f > 0.0) & (mag_q > 0.0)
+    mag_db[positive] = 20.0 * np.log10(mag_q[positive]) - 20.0 * np.log10(
+        mag_f[positive]
+    )
+    phase_deg = np.angle(hq * np.conj(href), deg=True)
+
+    finite_mag = mag_db[np.isfinite(mag_db)]
+    max_mag_db = float(np.max(np.abs(finite_mag))) if finite_mag.size else float("nan")
+    max_phase_deg = float(np.max(np.abs(phase_deg)))
+    return SOSResponseError(
+        frequencies=freq,
+        mag_db=mag_db,
+        phase_deg=phase_deg,
+        max_mag_db=max_mag_db,
+        max_phase_deg=max_phase_deg,
+    )
+
+
 class IIRFilterComponent(Component):
     """
     IIR filter from direct numerator/denominator coefficients.
@@ -426,6 +714,10 @@ class IIRFilterComponent(Component):
         # Store original (pre-normalization, pre-scaling) for update_component
         self._nume = np.array(nume_arr, copy=True)
         self._deno = np.array(deno_arr, copy=True)
+        # Coefficient quantization metadata. rounding_noise stays None until a
+        # later arithmetic rounding-noise model is attached.
+        self.quantization: Optional[SOSQuantization] = None
+        self.rounding_noise: Optional[Any] = None
         self.properties = {
             "nume": (lambda: self.nume, self._set_nume),
             "deno": (lambda: self.deno, self._set_deno),
@@ -465,6 +757,8 @@ class IIRFilterComponent(Component):
             self._input_scale,
             self._output_scale,
         )
+        new_obj.quantization = self.quantization
+        new_obj.rounding_noise = self.rounding_noise
         if getattr(self, "_loop", None) is not None:
             new_obj._loop = self._loop
         return new_obj
@@ -535,3 +829,80 @@ class IIRFilterComponent(Component):
         """
         nume, deno = iir_from_sos(sos, input_scale, output_scale)
         return cls(name, sps, nume, deno, input_scale=1.0, output_scale=1.0)
+
+    @classmethod
+    def from_quantized_sos(
+        cls,
+        name: str,
+        sps: float,
+        sos: ArrayLike,
+        word_length: int,
+        fractional_bits: int,
+        input_scale: float = 1.0,
+        output_scale: float = 1.0,
+        rounding: str = "nearest",
+    ) -> "IIRFilterComponent":
+        """
+        Create an IIR block from SOS coefficients quantized to a fixed-point word.
+
+        The six SOS coefficients are quantized first. :func:`iir_from_sos` then
+        divides by the quantized ``a0`` and multiplies the numerator by
+        ``input_scale * output_scale``. The scale factors themselves are not
+        quantized. The returned object is a normal loop component. Its
+        ``quantization`` attribute records the format, the original and
+        quantized coefficients, and the residual. ``rounding_noise`` is
+        ``None``; arithmetic rounding noise is not applied.
+
+        Parameters
+        ----------
+        name : str
+            Component name.
+        sps : float
+            Sample rate in Hz.
+        sos : array_like
+            Second-order section ``[b0, b1, b2, a0, a1, a2]``.
+        word_length : int
+            Total bits of the signed fixed-point word, including the sign bit.
+        fractional_bits : int
+            Fractional bits of that word.
+        input_scale : float, optional
+            Input scaling factor. Default 1.0.
+        output_scale : float, optional
+            Output scaling factor. Default 1.0.
+        rounding : {"nearest", "floor", "trunc"}, optional
+            Rounding mode. Default ``nearest``.
+
+        Returns
+        -------
+        IIRFilterComponent
+        """
+        sos_arr = np.atleast_1d(np.asarray(sos, dtype=float))
+        if sos_arr.size < 6:
+            raise ValueError(
+                "sos must have at least 6 elements [b0,b1,b2,a0,a1,a2]"
+            )
+        word_length_i = _validate_word_length(word_length)
+        fractional_bits_i = _validate_fractional_bits(
+            fractional_bits, word_length_i
+        )
+        rounding_s = _validate_rounding(rounding)
+        sos_f = np.array(sos_arr[:6], dtype=float, copy=True)
+        sos_q = quantize_sos(
+            sos_f, word_length_i, fractional_bits_i, rounding=rounding_s
+        )
+        if sos_q[3] == 0.0:
+            raise ValueError(
+                "quantized sos a0 (denominator leading coefficient) must be non-zero"
+            )
+        filt = cls.from_sos(name, sps, sos_q, input_scale, output_scale)
+        filt.quantization = SOSQuantization(
+            word_length=word_length_i,
+            fractional_bits=fractional_bits_i,
+            rounding=rounding_s,
+            sos=sos_f,
+            sos_quantized=np.array(sos_q, dtype=float, copy=True),
+            residual=np.array(sos_q - sos_f, dtype=float, copy=True),
+            rounding_noise=None,
+        )
+        filt.rounding_noise = None
+        return filt

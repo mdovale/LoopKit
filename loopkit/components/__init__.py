@@ -36,7 +36,11 @@ from loopkit.components.filters import (
     ButterworthLPFComponent,
     TwoStageLPFComponent,
     IIRFilterComponent,
+    SOSQuantization,
+    SOSResponseError,
     iir_from_sos,
+    quantize_sos,
+    sos_quantization_error,
 )
 from loopkit.components.controllers import (
     PIControllerComponent,
@@ -60,7 +64,11 @@ __all__ = [
     "ButterworthLPFComponent",
     "TwoStageLPFComponent",
     "IIRFilterComponent",
+    "SOSQuantization",
+    "SOSResponseError",
     "iir_from_sos",
+    "quantize_sos",
+    "sos_quantization_error",
     "PIControllerComponent",
     "DoubleIntegratorComponent",
     "PIIControllerComponent",

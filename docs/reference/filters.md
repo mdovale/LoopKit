@@ -9,6 +9,8 @@ from loopkit.components import (
     TwoStageLPFComponent,
     IIRFilterComponent,
     iir_from_sos,
+    quantize_sos,
+    sos_quantization_error,
 )
 ```
 
@@ -18,7 +20,7 @@ Provide the digital filters the PLL and laser-lock models drop into a loop.
 
 ## Scope
 
-In: the four classes and `iir_from_sos` in `loopkit/components/filters.py`.
+In: the four classes, `iir_from_sos`, `quantize_sos`, and `sos_quantization_error` in `loopkit/components/filters.py`.
 
 Out: the Moku PID, which is a controller, and the rate-transition delay, which is not a low-pass.
 
@@ -79,6 +81,26 @@ deno = [1, a1/a0, a2/a0]
 
 `from_sos` calls `iir_from_sos` first, so the scales are already inside the coefficients. It then constructs `IIRFilterComponent` with `input_scale=1` and `output_scale=1`, which avoids applying the scales twice. The object's `input_scale` and `output_scale` properties are therefore 1 after `from_sos`, even when the call passed other factors. `MultiRateLaserLock` builds its `"IIR"` block this way.
 
+### SOS coefficient quantization
+
+```python
+quantize_sos(sos, word_length, fractional_bits, rounding="nearest")
+sos_quantization_error(sos, sps, word_length, fractional_bits, frequencies=None, input_scale=1.0, output_scale=1.0, rounding="nearest")
+IIRFilterComponent.from_quantized_sos(name, sps, sos, word_length, fractional_bits, input_scale=1.0, output_scale=1.0, rounding="nearest")
+```
+
+The fixed-point format is signed two's complement. `word_length` is the total number of bits, including one sign bit. `fractional_bits` is the number of bits after the binary point, and must lie in `[0, word_length-1]`. The least significant bit is `2**(-fractional_bits)`. The representable range is from `-2**(word_length-1-fractional_bits)` to `(2**(word_length-1)-1) * 2**(-fractional_bits)`.
+
+`rounding` is `"nearest"` (half away from zero), `"floor"` (toward -inf), or `"trunc"` (toward zero). The default is `"nearest"`.
+
+Quantization is applied to the six SOS coefficients as supplied. `iir_from_sos` then divides by the quantized `a0` and multiplies the numerator by `input_scale * output_scale`. The scale factors are not quantized. Integer-scaled SOS words, such as `sosScaled26`, use `fractional_bits=0`. A normalized section with a numerator tap of 2 needs at least two integer magnitude bits, so `fractional_bits` must be at most `word_length - 3`.
+
+If a rounded coefficient falls outside the signed word, `quantize_sos` raises `ValueError`. The value is not wrapped. A quantized `a0` of 0 also raises.
+
+`from_quantized_sos` returns an `IIRFilterComponent` that can be added to a loop. `quantization` stores the format, the original coefficients, the quantized coefficients, and the residual `sos_quantized - sos`. `rounding_noise` is `None`. Coefficient quantization changes the stored taps; it does not add an arithmetic rounding-noise model.
+
+`sos_quantization_error` builds the float and quantized filters with the same scales and returns the frequency grid, the magnitude deviation in dB, the wrapped phase deviation in degrees, `max_mag_db`, and `max_phase_deg`.
+
 ## Example
 
 ```python
@@ -105,6 +127,14 @@ iir = IIRFilterComponent.from_sos(
 )
 print(nume, deno)
 print(iir.TF(f=np.array([0.0])))
+
+sos_f = [1.0, 2.0, 1.0, 1.0, -33181752 / 16777216, 16408629 / 16777216]
+quantized = IIRFilterComponent.from_quantized_sos(
+    "IIRq", sps, sos_f, word_length=16, fractional_bits=13
+)
+error = sos_quantization_error(sos_f, sps, word_length=16, fractional_bits=13)
+print(quantized.quantization.sos_quantized)
+print(error.max_mag_db, error.max_phase_deg)
 ```
 
 `lpf.Klf` prints `0.0625`. `iir.TF(0)` is the DC gain of the scaled section, a complex scalar array. `nume` and `deno` from `iir_from_sos` match the coefficients stored on `iir`.
