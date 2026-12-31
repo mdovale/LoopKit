@@ -7,7 +7,7 @@ from matplotlib.axes import Axes
 
 from loopkit.budget import NoiseBudget, NoiseSource, UncertaintyBands
 from loopkit.component import Component
-from loopkit.components import FRDComponent, IIRFilterComponent
+from loopkit.components import FRDComponent, IIRFilterComponent, MultiplierComponent
 from loopkit.dimension import Dimension
 from loopkit.dsp import integral_rms
 from loopkit.loop import LOOP
@@ -833,3 +833,90 @@ def test_bands_from_responses_reject_short_or_invalid_ensembles():
     empty = NoiseBudget(_frd_loop(), f=F, observe="PD")
     with pytest.raises(ValueError, match="no sources"):
         empty.bands_from_responses("Plant", [nominal, nominal])
+
+
+def _gain_loop(gain=1.0):
+    plant = Component("Plant", SPS, nume=[1.0], deno=[1.0])
+    amp = MultiplierComponent("Gain", SPS, gain, Dimension(dimensionless=True))
+    sensor = Component("PD", SPS, nume=[2.0], deno=[1.0])
+    loop = LOOP(SPS, [plant, amp, sensor], name="GainBudgetLoop")
+    loop.register_component_properties()
+    return loop
+
+
+def _gain_budget(gain=1.0):
+    budget = NoiseBudget(_gain_loop(gain), f=F, observe="PD", output="closed")
+    budget.add(
+        NoiseSource(
+            "laser frequency", F, np.full(F.shape, 3e-3), inject="Plant", unit="Hz"
+        )
+    )
+    budget.add(
+        NoiseSource("sensor noise", F, np.full(F.shape, 4e-3), inject="PD", unit="Hz")
+    )
+    return budget
+
+
+def test_bands_from_parameter_sweep_return_percentiles_per_source_and_total():
+    """A 1-D parameter sweep yields lower, median, and upper ASD arrays."""
+    budget = _gain_budget(1.0)
+    bands = budget.bands_from_sweep("Gain_gain", np.linspace(0.8, 1.2, 9))
+    assert isinstance(bands, UncertaintyBands)
+    assert bands.n_samples == 9
+    assert list(bands.contributions) == ["laser frequency", "sensor noise"]
+    for band in list(bands.contributions.values()) + [bands.total]:
+        assert band.lower.shape == F.shape
+        assert np.all(band.lower <= band.median)
+        assert np.all(band.median <= band.upper)
+    assert budget.loop.Gain_gain == pytest.approx(1.0)
+
+
+def test_sweep_bands_bracket_the_nominal_budget():
+    """Sweep bands around the stored gain cover the nominal contribution and total."""
+    budget = _gain_budget(1.0)
+    bands = budget.bands_from_sweep("Gain_gain", np.linspace(0.7, 1.3, 13))
+    contrib = budget.contributions()
+    total = budget.total_asd()
+    for name, asd in contrib.items():
+        band = bands.contributions[name]
+        assert np.all(band.lower <= asd + 1e-15)
+        assert np.all(asd <= band.upper + 1e-15)
+    assert np.all(bands.total.lower <= total + 1e-15)
+    assert np.all(total <= bands.total.upper + 1e-15)
+
+
+def test_sweep_bands_narrow_as_the_spread_shrinks():
+    """A tighter gain sweep produces a narrower total band."""
+    budget = _gain_budget(1.0)
+    wide = budget.bands_from_sweep("Gain_gain", np.linspace(0.5, 1.5, 11))
+    narrow = budget.bands_from_sweep("Gain_gain", np.linspace(0.9, 1.1, 11))
+    assert _band_width(narrow.total) < _band_width(wide.total)
+    for name in wide.contributions:
+        assert _band_width(narrow.contributions[name]) < _band_width(
+            wide.contributions[name]
+        )
+
+
+def test_plot_shades_sweep_bands():
+    """plot(bands=...) shades a sweep ensemble the same way as response bands."""
+    budget = _gain_budget(1.0)
+    bands = budget.bands_from_sweep("Gain_gain", np.linspace(0.8, 1.2, 9))
+    ax = budget.plot(bands=bands)
+    try:
+        assert len(ax.collections) == 3
+        labels = [line.get_label() for line in ax.get_lines()]
+        assert labels == ["laser frequency", "sensor noise", "total"]
+    finally:
+        plt.close(ax.figure)
+
+
+def test_bands_from_sweep_reject_short_or_unknown_sweeps():
+    """Too few values or an unknown property raise ValueError."""
+    budget = _gain_budget(1.0)
+    with pytest.raises(ValueError, match="at least two"):
+        budget.bands_from_sweep("Gain_gain", [1.0])
+    with pytest.raises(ValueError, match="not found"):
+        budget.bands_from_sweep("Missing_gain", [0.9, 1.1])
+    empty = NoiseBudget(_gain_loop(), f=F, observe="PD")
+    with pytest.raises(ValueError, match="no sources"):
+        empty.bands_from_sweep("Gain_gain", [0.9, 1.1])
