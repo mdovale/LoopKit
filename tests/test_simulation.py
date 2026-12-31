@@ -1,6 +1,4 @@
-"""Tests for loopkit.simulation deprecations."""
-
-import warnings
+"""Tests for loopkit.simulation."""
 
 import numpy as np
 import pytest
@@ -9,7 +7,7 @@ from loopkit.component import Component
 from loopkit.components import MultiplierComponent
 from loopkit.dimension import Dimension
 from loopkit.loop import LOOP
-from loopkit.simulation import old_parameter_sweep_1d, parameter_sweep_1d
+from loopkit.simulation import parameter_sweep_1d
 
 
 SPS = 1000.0
@@ -23,44 +21,14 @@ def _sweep_loop():
     return loop
 
 
-def test_old_parameter_sweep_1d_warns_and_keeps_result():
-    """old_parameter_sweep_1d warns that it will be removed."""
+def test_parameter_sweep_1d_returns_metrics():
+    """parameter_sweep_1d returns ugf and phase margin for each value."""
     loop = _sweep_loop()
     frfr = np.logspace(-1, 2, 16)
-    noise = np.full(frfr.shape, 1e-3)
-    space = [0.5, 1.0]
+    result = parameter_sweep_1d(loop, "Gain_gain", [0.5, 1.0], frfr)
 
-    with pytest.warns(
-        DeprecationWarning,
-        match="old_parameter_sweep_1d is deprecated and will be removed",
-    ):
-        ugf, margin, rms, asd = old_parameter_sweep_1d(
-            loop, frfr, noise, "Gain", "gain", space, "Plant", "Gain"
-        )
-
-    with pytest.warns(DeprecationWarning, match="Use parameter_sweep_1d"):
-        ugf_again, margin_again, rms_again, asd_again = old_parameter_sweep_1d(
-            loop, frfr, noise, "Gain", "gain", space, "Plant", "Gain"
-        )
-
-    np.testing.assert_allclose(ugf, ugf_again)
-    np.testing.assert_allclose(margin, margin_again)
-    np.testing.assert_allclose(rms, rms_again)
-    np.testing.assert_allclose(asd, asd_again)
-    assert asd.shape == (len(frfr), len(space))
+    assert result["parameter_name"] == "Gain_gain"
+    np.testing.assert_array_equal(result["parameter_values"], [0.5, 1.0])
+    assert result["metrics"]["ugf"].shape == (2,)
+    assert result["metrics"]["phase_margin"].shape == (2,)
     assert loop.Gain_gain == pytest.approx(1.0)
-
-
-def test_parameter_sweep_1d_raises_no_old_sweep_warning():
-    """The replacement sweep does not emit the old_parameter_sweep_1d warning."""
-    loop = _sweep_loop()
-    frfr = np.logspace(-1, 2, 16)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", DeprecationWarning)
-        parameter_sweep_1d(loop, "Gain_gain", [0.5, 1.0], frfr)
-    messages = [
-        str(item.message)
-        for item in caught
-        if issubclass(item.category, DeprecationWarning)
-    ]
-    assert not any("old_parameter_sweep_1d" in message for message in messages)

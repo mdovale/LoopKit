@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import copy
 import logging
-import warnings
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, Literal, Optional, Sequence, Tuple, Union
 
@@ -293,74 +292,6 @@ def parameter_sweep_1d(
             "phase": results_nd["open_loop"]["phase"],
         },
     }
-
-# --- Deprecated and Legacy Functions ---
-
-def old_parameter_sweep_1d(
-    loop: LOOP,
-    frfr: Sequence,
-    noise: Sequence,
-    comp: str,
-    sweep: str,
-    space: Sequence,
-    tf_from: str,
-    tf_to: str,
-    isTF: bool = True
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """
-    [DEPRECATED] Sweep a component parameter and evaluate loop error and performance.
-
-    This function will be removed. Use `parameter_sweep_1d` instead.
-    """
-    warnings.warn(
-        "old_parameter_sweep_1d is deprecated and will be removed. "
-        "Use parameter_sweep_1d.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    
-    _loop = copy.deepcopy(loop)
-    
-    if comp not in _loop.components_dict:
-        raise ValueError(f"Component '{comp}' not found in the loop.")
-    component = _loop.components_dict[comp]
-    if sweep not in component.properties:
-        raise ValueError(f"Property '{sweep}' not found in component '{comp}'.")
-    if tf_from not in _loop.components_dict:
-        raise ValueError(f"Component '{tf_from}' not found in the loop.")
-    if tf_to not in _loop.components_dict:
-        raise ValueError(f"Component '{tf_to}' not found in the loop.")
-
-    fsweep = component.properties[sweep][1]
-    
-    # Pre-allocate arrays for efficiency
-    N = len(space)
-    F = len(frfr)
-    ugf = np.empty(N)
-    margin = np.empty(N)
-    rms = np.empty(N)
-    asd = np.empty((F, N))  # Shape (freqs, params) for direct column assignment
-    
-    freq_arr = np.asarray(frfr)
-
-    for i, p in enumerate(tqdm(space, desc=f"Sweeping {comp}.{sweep}")):
-        fsweep(p)
-        if isTF:
-            tf = _loop.Gf(f=freq_arr)
-            ugf_tmp, margin_tmp = lm.get_margin(tf, freq_arr, deg=True)
-        else:
-            _, ugf_tmp, margin_tmp = _loop.Gc.bode(2 * np.pi * freq_arr)
-        
-        asd_tmp, _, _, rms_tmp = _loop.noise_propagation_asd(
-            freq_arr, noise, _from=tf_from, _to=tf_to, isTF=isTF, view=False
-        )
-        
-        ugf[i] = ugf_tmp
-        margin[i] = margin_tmp
-        rms[i] = rms_tmp
-        asd[:, i] = asd_tmp
-
-    return ugf, margin, rms, asd
 
 
 def loop_crossover_optimizer(

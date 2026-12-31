@@ -6,7 +6,6 @@ Parameter sweeps, a crossover optimizer, and a delay fit. The sweep copies the l
 from loopkit.simulation import (
     fit_delay,
     loop_crossover_optimizer,
-    old_parameter_sweep_1d,
     parameter_sweep_1d,
     parameter_sweep_nd,
     tqdm_joblib,
@@ -56,14 +55,6 @@ parameter_sweep_1d(
 ```
 
 One property, run with `n_jobs=1`. An empty name, a missing property, or empty `values` raises `ValueError`. The return uses `parameter_name` and `parameter_values` instead of `parameter_names` and `parameter_grid`. Metrics and `open_loop` are the 1-D slice. This dict does not satisfy `plot_sweep_result`.
-
-### old_parameter_sweep_1d
-
-```python
-old_parameter_sweep_1d(loop, frfr, noise, comp, sweep, space, tf_from, tf_to, isTF=True)
-```
-
-Deprecated and scheduled for removal. Calling it warns `DeprecationWarning` and tells you to use `parameter_sweep_1d`. It mutates a deep copy, sweeps `component.properties[sweep]`, and returns `(ugf, margin, rms, asd)` with `asd` shaped `(len(frfr), len(space))`. Missing component or property names raise `ValueError`. See [Deprecations](../deprecations.md).
 
 ### loop_crossover_optimizer
 

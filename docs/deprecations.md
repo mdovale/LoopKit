@@ -54,11 +54,7 @@ asd_prop, unit, bode, rms = npro.noise_propagation_asd(f, asd)
 
 ## `old_parameter_sweep_1d`
 
-`old_parameter_sweep_1d` still runs and raises:
-
-```
-old_parameter_sweep_1d is deprecated and will be removed. Use parameter_sweep_1d.
-```
+Removed in LoopKit 2.0. Accessing `old_parameter_sweep_1d` raises `AttributeError`.
 
 Replacement: `parameter_sweep_1d`. That function takes a loop property name, a sequence of values, and a frequency array, and it does not modify the loop you pass in.
 
