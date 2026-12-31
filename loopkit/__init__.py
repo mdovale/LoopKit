@@ -36,6 +36,7 @@ if TYPE_CHECKING:
         RateTransitionComponent as RateTransitionComponent,
         RightBitShiftComponent as RightBitShiftComponent,
         TwoStageLPFComponent as TwoStageLPFComponent,
+        FRDComponent as FRDComponent,
         iir_from_sos as iir_from_sos,
         quantize_sos as quantize_sos,
         sos_quantization_error as sos_quantization_error,
@@ -99,6 +100,7 @@ _OBJECT_EXPORTS: dict[str, tuple[str, str]] = {
         "ImplicitAccumulatorComponent",
     ),
     "LeadLagComponent": ("loopkit.components", "LeadLagComponent"),
+    "FRDComponent": ("loopkit.components", "FRDComponent"),
 }
 
 _MODULE_EXPORTS: dict[str, str] = {
@@ -155,6 +157,7 @@ __all__ = [
     "ActuatorComponent",
     "ImplicitAccumulatorComponent",
     "LeadLagComponent",
+    "FRDComponent",
 ]
 
 

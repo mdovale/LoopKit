@@ -53,6 +53,7 @@ from loopkit.components.delay import DSPDelayComponent
 from loopkit.components.rate import DownsampleComponent, RateTransitionComponent
 from loopkit.components.pll_components import PDComponent, PAComponent, LUTComponent
 from loopkit.components.actuators import ActuatorComponent, ImplicitAccumulatorComponent, LeadLagComponent
+from loopkit.components.frd import FRDComponent
 
 __all__ = [
     "set_opamp_parameters",
@@ -82,4 +83,5 @@ __all__ = [
     "ActuatorComponent",
     "ImplicitAccumulatorComponent",
     "LeadLagComponent",
+    "FRDComponent",
 ]
