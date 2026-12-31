@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+LoopKit 2.0.0 is in development. The breaking changes from 1.x are listed in [docs/migration.md](docs/migration.md).
+
+### Changed
+
+- Controller `gain_scale` defaults to `"linear"` on `PIControllerComponent`, `DoubleIntegratorComponent`, and `PIIControllerComponent`. Pass `gain_scale="log2"` to keep the 1.x interpretation, where a gain `g` means a linear gain of `2**g`. See [docs/migration.md](docs/migration.md).
+- `LOOP.noise_propagation_asd` and `LOOP.noise_propagation_t` start at the first component when `_from` is omitted. Pass `_from="PD"` to keep the 1.x start node on a loop that has one. See [docs/migration.md](docs/migration.md).
+- `NPROLaserLock.noise_propagation_asd` honors `_from` and `_to`. Omitting both arguments still returns the combined closed-loop sensitivity `1/(1+G)`. See [docs/migration.md](docs/migration.md).
+- `old_parameter_sweep_1d` is removed. Use `parameter_sweep_1d`. See [docs/migration.md](docs/migration.md).
+- The source distribution ships `CHANGELOG.md` and no longer grafts a missing `examples` directory.
+
+### Added
+
+- Public loops and component classes are exported from the top-level `loopkit` package, including `PLL`, `NPROLaserLock`, `PIControllerComponent`, and `Dimension`. Submodule imports and the old `loopkit.pll`, `loopkit.mokulaserlock`, and `loopkit.nprolaserlock` aliases still work.
+- [docs/migration.md](docs/migration.md) records each breaking change from 1.x to 2.0.
+
 ## [1.1.0] - 2026-12-31
 
 ### Added
@@ -60,7 +75,7 @@ This tree set the package version to 1.0.2. It was never tagged and never upload
 
 First PyPI release of `loopkit`, after the rebrand from `looptools`.
 
-[Unreleased]: https://github.com/mdovale/LoopKit/compare/1.0.1...HEAD
+[Unreleased]: https://github.com/mdovale/LoopKit/compare/1.1.0...HEAD
 [1.1.0]: https://github.com/mdovale/LoopKit/compare/1.0.1...HEAD
 [1.0.2]: https://github.com/mdovale/LoopKit/commit/8eacf70a82f73b821d6f03d0360906aefbd959d2
 [1.0.1]: https://github.com/mdovale/LoopKit/releases/tag/1.0.1
