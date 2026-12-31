@@ -10,9 +10,11 @@ permissions:
   pages: write
   id-token: write
 
+# Allow a Pages deployment to finish. Canceling one in progress can make the
+# next deploy fail with "Deployment failed, try again later."
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -22,6 +24,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
       - name: Install MkDocs
         run: pip install "mkdocs-material>=9.5"
       - name: Build
@@ -35,7 +39,13 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # deploy-pages treats deployment_failed as terminal, even though the
+      # service reports that status for a transient Pages error.
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
