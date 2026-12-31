@@ -44,7 +44,8 @@ from typing import Any, Callable, Dict, Literal, Optional, Sequence, Tuple, Unio
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from loopkit.component import Component
+from loopkit.budget import NoiseBudget, NoiseSource
+from loopkit.component import Component, frequency_component
 from loopkit.components import (
     ActuatorComponent,
     DoubleIntegratorComponent,
@@ -225,6 +226,68 @@ def _to_off_tuple(off: Optional[Sequence[Optional[str]]]) -> Tuple[Optional[str]
     if off is None:
         return (None,)
     return tuple(off)
+
+
+def _budget_accepts(f: ArrayLike, asd: ArrayLike) -> bool:
+    """Return True when NoiseBudget can take this frequency grid and ASD."""
+    try:
+        freq = np.asarray(f, dtype=float)
+        spectrum = np.asarray(asd, dtype=float)
+    except (TypeError, ValueError):
+        return False
+    if freq.ndim != 1 or spectrum.shape != freq.shape or freq.size == 0:
+        return False
+    if not np.all(np.isfinite(freq)) or not np.all(np.isfinite(spectrum)):
+        return False
+    if freq.size > 1 and not np.all(np.diff(freq) > 0):
+        return False
+    if np.any(spectrum < 0):
+        return False
+    return True
+
+
+def _budget_total_asd(
+    loop: Any,
+    f: ArrayLike,
+    asd: ArrayLike,
+    unit: Dimension,
+    inject: str,
+    observe: Optional[str],
+) -> Tuple[NDArray[np.floating], Dimension]:
+    """Propagate one ASD through NoiseBudget and return the total and unit."""
+    budget = NoiseBudget(loop, f=f, observe=observe, output="closed")
+    budget.add(NoiseSource("input", f, asd, inject=inject, unit=unit))
+    return budget.total_asd(), budget.unit
+
+
+class _CombinedGainLoop:
+    """One-block view of the summed NPRO open-loop gain for NoiseBudget.
+
+    NoiseBudget evaluates a LOOP-like object. The NPRO composite is the sum
+    of the PZT and temperature gains, so this view exposes that sum as a
+    single block named ``G``.
+    """
+
+    def __init__(self, npro: "NPROLaserLock") -> None:
+        self.sps = npro.sps
+        self.Gf = npro.Gf
+        block = frequency_component(
+            "G", npro.sps, npro.Gf, Dimension(dimensionless=True)
+        )
+        self.components_dict = {"G": block}
+
+    def collect_components(
+        self,
+        _from: Optional[str] = None,
+        _to: Optional[str] = None,
+    ) -> Tuple[list, str]:
+        if _to is None:
+            return [], ""
+        if _from is not None and _from not in self.components_dict:
+            raise ValueError(f"Starting component does not exist: {_from!r}")
+        if _to not in self.components_dict:
+            raise ValueError(f"End component does not exist: {_to!r}")
+        return [self.components_dict["G"]], "->G->"
 
 
 class NPROLaserLock:
@@ -459,15 +522,28 @@ class NPROLaserLock:
         """
         if _from is not None or _to is not None:
             loop = self._loop_for_noise_path(_from, _to)
-            return loop.noise_propagation_asd(
-                f,
-                asd,
-                unit=unit,
-                _from=_from,
-                _to=_to,
-                view=view,
-                isTF=isTF,
+            if view or not isTF or not _budget_accepts(f, asd):
+                return loop.noise_propagation_asd(
+                    f,
+                    asd,
+                    unit=unit,
+                    _from=_from,
+                    _to=_to,
+                    view=view,
+                    isTF=isTF,
+                )
+            if unit is None:
+                unit = Dimension(dimensionless=True)
+            start = _from if _from is not None else next(iter(loop.components_dict))
+            TF = loop.point_to_point_tf(f, start, _to, closed=True, view=False)
+            mag = np.abs(TF)
+            phase = np.angle(TF, deg=False)
+            bode = {"f": f, "mag": mag, "phase": phase}
+            asd_prop, unit_prop = _budget_total_asd(
+                loop, f, asd, unit, start, _to
             )
+            rms = integral_rms(f, asd_prop, (0.0, np.inf))
+            return asd_prop, unit_prop, bode, rms
         if unit is None:
             unit = Dimension(dimensionless=True)
         TF = self.Gf(f=f)
@@ -475,7 +551,12 @@ class NPROLaserLock:
         mag = np.abs(TF)
         phase = np.angle(TF, deg=False)
         bode: Dict[str, Any] = {"f": f, "mag": mag, "phase": phase}
-        asd_prop = bode["mag"] * np.asarray(asd)
+        if _budget_accepts(f, asd):
+            asd_prop, _unit_prop = _budget_total_asd(
+                _CombinedGainLoop(self), f, asd, unit, "G", None
+            )
+        else:
+            asd_prop = bode["mag"] * np.asarray(asd)
         rms = integral_rms(f, asd_prop, (0.0, np.inf))
         return asd_prop, unit, bode, rms
 
