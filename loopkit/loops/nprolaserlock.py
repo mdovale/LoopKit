@@ -491,7 +491,12 @@ class LaserLockPZT(LOOP):
         if "Fctrl1" not in off:
             self.add_component(
                 DoubleIntegratorComponent(
-                    "Fctrl1", self.sps, Ki1, Kii1, list(extrapolate)
+                    "Fctrl1",
+                    self.sps,
+                    Ki1,
+                    Kii1,
+                    list(extrapolate),
+                    gain_scale="log2",
                 )
             )
 
@@ -609,7 +614,12 @@ class LaserLockTemp(LOOP):
 
         self.add_component(
             DoubleIntegratorComponent(
-                "Fctrl1", self.sps, Ki1, Kii1, list(extrapolate)
+                "Fctrl1",
+                self.sps,
+                Ki1,
+                Kii1,
+                list(extrapolate),
+                gain_scale="log2",
             )
         )
 
@@ -617,7 +627,11 @@ class LaserLockTemp(LOOP):
             self.add_component(RightBitShiftComponent("Fgain2", self.sps, C2))
 
         if "Fctrl2" not in off:
-            self.add_component(PIControllerComponent("Fctrl2", self.sps, Kp2, Ki2))
+            self.add_component(
+                PIControllerComponent(
+                    "Fctrl2", self.sps, Kp2, Ki2, gain_scale="log2"
+                )
+            )
 
         if "Kdac" not in off:
             self.add_component(

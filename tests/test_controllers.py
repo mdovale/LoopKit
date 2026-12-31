@@ -1,10 +1,17 @@
 """Unit tests for loopkit controller components."""
 
 import copy
+import warnings
+
 import numpy as np
 import pytest
 
-from loopkit.components import PIControllerComponent
+from loopkit.components import (
+    DoubleIntegratorComponent,
+    PIControllerComponent,
+    PIIControllerComponent,
+)
+from loopkit.loops import NPROLaserLock, PLL
 
 
 # -----------------------------------------------------------------------------
@@ -107,3 +114,121 @@ class TestPIControllerGainScale:
         assert pi_copy.Ki == pytest.approx(4000.0)
         np.testing.assert_array_almost_equal(pi.nume, pi_copy.nume)
         np.testing.assert_array_almost_equal(pi.deno, pi_copy.deno)
+
+
+def _gain_scale_warnings(caught):
+    return [
+        item
+        for item in caught
+        if issubclass(item.category, DeprecationWarning)
+        and "gain_scale" in str(item.message)
+    ]
+
+
+class TestImplicitGainScaleDeprecation:
+    """Omitting gain_scale warns and keeps the log2 result."""
+
+    def test_pi_omitted_gain_scale_warns_and_matches_log2(self):
+        with pytest.warns(DeprecationWarning, match="gain_scale='log2'"):
+            implicit = PIControllerComponent("PI", sps=SPS, Kp=4, Ki=2)
+        explicit = PIControllerComponent(
+            "PI", sps=SPS, Kp=4, Ki=2, gain_scale="log2"
+        )
+        assert implicit.gain_scale == "log2"
+        assert implicit.Kp == pytest.approx(explicit.Kp)
+        assert implicit.Ki == pytest.approx(explicit.Ki)
+        np.testing.assert_array_almost_equal(implicit.nume, explicit.nume)
+        np.testing.assert_array_almost_equal(implicit.deno, explicit.deno)
+
+    def test_double_integrator_omitted_gain_scale_warns_and_matches_log2(self):
+        extrapolate = (False, 1e2)
+        with pytest.warns(DeprecationWarning, match="LoopKit 2.0 will default"):
+            implicit = DoubleIntegratorComponent(
+                "II", SPS, Ki=3, Kii=1, extrapolate=extrapolate
+            )
+        explicit = DoubleIntegratorComponent(
+            "II", SPS, Ki=3, Kii=1, extrapolate=extrapolate, gain_scale="log2"
+        )
+        assert implicit.Ki == pytest.approx(8.0)
+        assert implicit.Kii == pytest.approx(2.0)
+        np.testing.assert_array_almost_equal(implicit.nume, explicit.nume)
+        np.testing.assert_array_almost_equal(implicit.deno, explicit.deno)
+
+    def test_pii_omitted_gain_scale_warns_and_matches_log2(self):
+        with pytest.warns(DeprecationWarning, match="direct gain values"):
+            implicit = PIIControllerComponent("PII", SPS, Kp=3, Ki=1, Kii=0)
+        explicit = PIIControllerComponent(
+            "PII", SPS, Kp=3, Ki=1, Kii=0, gain_scale="log2"
+        )
+        assert implicit.Kp == pytest.approx(8.0)
+        np.testing.assert_array_almost_equal(implicit.nume, explicit.nume)
+        np.testing.assert_array_almost_equal(implicit.deno, explicit.deno)
+
+    def test_explicit_gain_scale_raises_no_warning(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            PIControllerComponent(
+                "PI", sps=SPS, Kp=4, Ki=2, gain_scale="log2"
+            )
+            PIControllerComponent(
+                "PI", sps=SPS, Kp=16, Ki=4, gain_scale="linear"
+            )
+            DoubleIntegratorComponent(
+                "II", SPS, 8.0, 2.0, (False, 1e2), gain_scale="linear"
+            )
+            PIIControllerComponent(
+                "PII", SPS, 8.0, 2.0, 1.0, gain_scale="linear"
+            )
+        assert _gain_scale_warnings(caught) == []
+
+    def test_linear_double_integrator_and_pii_use_direct_gains(self):
+        ii = DoubleIntegratorComponent(
+            "II", SPS, Ki=8.0, Kii=2.0, extrapolate=(False, 1e2),
+            gain_scale="linear",
+        )
+        pii = PIIControllerComponent(
+            "PII", SPS, Kp=8.0, Ki=2.0, Kii=1.0, gain_scale="linear"
+        )
+        assert ii.Ki == pytest.approx(8.0)
+        assert ii.Kii == pytest.approx(2.0)
+        assert pii.Kp == pytest.approx(8.0)
+        assert pii.Ki == pytest.approx(2.0)
+        assert pii.Kii == pytest.approx(1.0)
+
+    def test_deepcopy_does_not_warn_after_implicit_construction(self):
+        with pytest.warns(DeprecationWarning, match="gain_scale"):
+            pi = PIControllerComponent("PI", sps=SPS, Kp=4, Ki=2)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            copied = copy.deepcopy(pi)
+        assert _gain_scale_warnings(caught) == []
+        assert copied.gain_scale == "log2"
+        assert copied.Kp == pytest.approx(pi.Kp)
+
+    def test_builtin_loops_do_not_warn_about_gain_scale(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            pll = PLL(
+                sps=SPS, Amp=0.5, Cshift=4, Klf=0.5, Kp=2, Ki=3
+            )
+            NPROLaserLock(
+                sps=SPS,
+                pll=pll,
+                C1=2,
+                C2=3,
+                Ki1=1.0,
+                Kii1=1.0,
+                Kp2=1.0,
+                Ki2=1.0,
+                Kdac=1.0,
+                Kc_pzt=2.0,
+                Fc_pzt=1e4,
+                Ka_pzt=1e6,
+                Fa_pzt=1e4,
+                Kc_temp=2.0,
+                Fc_temp=1.0,
+                Ka_temp=1e3,
+                Fa_temp=1.0,
+                Nreg1=2,
+            )
+        assert _gain_scale_warnings(caught) == []
