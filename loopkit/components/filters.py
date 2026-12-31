@@ -529,9 +529,11 @@ class SOSQuantization:
     """
     Coefficient-quantization record for one SOS section.
 
-    ``residual`` is ``sos_quantized - sos``. ``rounding_noise`` is left
-    unset. A later arithmetic rounding-noise model can attach there; this
-    record only stores the coefficient grid.
+    ``residual`` is ``sos_quantized - sos``. ``rounding_noise`` stays
+    ``None`` until :meth:`IIRFilterComponent.set_rounding_noise` attaches
+    an arithmetic rounding-noise model. Coefficient quantization and
+    output rounding are separate: the first changes the stored taps, the
+    second is additive noise at the filter output.
     """
 
     word_length: int
@@ -636,6 +638,81 @@ def sos_quantization_error(
     )
 
 
+@dataclass(frozen=True)
+class RoundingNoise:
+    """
+    White arithmetic rounding noise at one digital output.
+
+    A uniform rounding error on ``[-q/2, q/2]`` has variance ``q**2/12``,
+    where ``q = 2**(-fractional_bits)`` is the least-significant-bit step
+    of the signed word. LoopKit amplitude spectral densities are one-sided,
+    matching :func:`loopkit.dsp.integral_rms`. The white one-sided ASD is
+    therefore
+
+    ``sqrt(2 * (q**2/12) / sps)``.
+
+    Integrating that ASD from 0 to Nyquist ``sps/2`` recovers the RMS
+    ``q/sqrt(12)``.
+    """
+
+    word_length: int
+    fractional_bits: int
+    sps: float
+    lsb: float
+    variance: float
+    asd: float
+
+    def asd_spectrum(self, f: ArrayLike) -> np.ndarray:
+        """Return the constant one-sided ASD on frequency grid ``f``."""
+        freq = np.atleast_1d(np.asarray(f, dtype=float))
+        if freq.size == 0:
+            raise ValueError("f must be non-empty")
+        return np.full(freq.shape, self.asd, dtype=float)
+
+
+def rounding_noise(
+    sps: float,
+    word_length: int,
+    fractional_bits: int,
+) -> RoundingNoise:
+    """
+    Model one arithmetic rounding point as white noise of variance ``q**2/12``.
+
+    ``q`` is the LSB of the signed fixed-point word:
+    ``q = 2**(-fractional_bits)``. ``word_length`` is validated with the
+    same rules as :func:`quantize_fixed_point` and does not change ``q``.
+    The returned ``asd`` is the one-sided white amplitude spectral density
+    ``sqrt(2 * (q**2/12) / sps)``.
+
+    Parameters
+    ----------
+    sps : float
+        Sample rate of the rounding point in Hz. Must be positive.
+    word_length : int
+        Total bits of the signed word, including the sign bit.
+    fractional_bits : int
+        Bits to the right of the binary point.
+
+    Returns
+    -------
+    RoundingNoise
+    """
+    sps_f = _validate_positive("sps", sps)
+    word_length_i = _validate_word_length(word_length)
+    fractional_bits_i = _validate_fractional_bits(fractional_bits, word_length_i)
+    lsb = float(2 ** (-fractional_bits_i))
+    variance = (lsb * lsb) / 12.0
+    asd = float(np.sqrt(2.0 * variance / sps_f))
+    return RoundingNoise(
+        word_length=word_length_i,
+        fractional_bits=fractional_bits_i,
+        sps=sps_f,
+        lsb=lsb,
+        variance=variance,
+        asd=asd,
+    )
+
+
 class IIRFilterComponent(Component):
     """
     IIR filter from direct numerator/denominator coefficients.
@@ -714,10 +791,10 @@ class IIRFilterComponent(Component):
         # Store original (pre-normalization, pre-scaling) for update_component
         self._nume = np.array(nume_arr, copy=True)
         self._deno = np.array(deno_arr, copy=True)
-        # Coefficient quantization metadata. rounding_noise stays None until a
-        # later arithmetic rounding-noise model is attached.
+        # Coefficient quantization metadata. rounding_noise stays None until
+        # set_rounding_noise attaches an arithmetic model.
         self.quantization: Optional[SOSQuantization] = None
-        self.rounding_noise: Optional[Any] = None
+        self.rounding_noise: Optional[RoundingNoise] = None
         self.properties = {
             "nume": (lambda: self.nume, self._set_nume),
             "deno": (lambda: self.deno, self._set_deno),
@@ -782,6 +859,45 @@ class IIRFilterComponent(Component):
     def output_scale(self, value: float) -> None:
         self._output_scale = _validate_numeric("output_scale", value)
         self.update_component()
+
+    def set_rounding_noise(
+        self,
+        word_length: int,
+        fractional_bits: int,
+    ) -> RoundingNoise:
+        """
+        Attach arithmetic rounding noise for this filter's output word.
+
+        The model uses the filter sample rate. ``rounding_noise`` on the
+        component is the :class:`RoundingNoise` record. If ``quantization``
+        is already set, a copy of that record is stored with the same
+        rounding-noise model. Coefficient quantization is left unchanged.
+
+        Parameters
+        ----------
+        word_length : int
+            Total bits of the signed output word, including the sign bit.
+        fractional_bits : int
+            Fractional bits of that word. The LSB is ``2**(-fractional_bits)``.
+
+        Returns
+        -------
+        RoundingNoise
+        """
+        model = rounding_noise(self.sps, word_length, fractional_bits)
+        self.rounding_noise = model
+        if self.quantization is not None:
+            current = self.quantization
+            self.quantization = SOSQuantization(
+                word_length=current.word_length,
+                fractional_bits=current.fractional_bits,
+                rounding=current.rounding,
+                sos=current.sos,
+                sos_quantized=current.sos_quantized,
+                residual=current.residual,
+                rounding_noise=model,
+            )
+        return model
 
     def update_component(self) -> None:
         scale = self._input_scale * self._output_scale
@@ -851,7 +967,8 @@ class IIRFilterComponent(Component):
         quantized. The returned object is a normal loop component. Its
         ``quantization`` attribute records the format, the original and
         quantized coefficients, and the residual. ``rounding_noise`` is
-        ``None``; arithmetic rounding noise is not applied.
+        ``None`` until :meth:`set_rounding_noise` attaches an arithmetic
+        rounding-noise model.
 
         Parameters
         ----------

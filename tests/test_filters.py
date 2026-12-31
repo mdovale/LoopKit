@@ -9,8 +9,10 @@ from loopkit.components import (
     IIRFilterComponent,
     iir_from_sos,
     quantize_sos,
+    rounding_noise,
     sos_quantization_error,
 )
+from loopkit.dsp import integral_rms
 from loopkit.loop import LOOP
 
 
@@ -406,3 +408,68 @@ class TestQuantizedResponseReference:
         else:
             assert error.max_mag_db > 0.0
             assert error.max_phase_deg > 0.0
+
+
+class TestRoundingNoise:
+    """Arithmetic rounding noise at a digital filter output."""
+
+    def test_variance_and_one_sided_asd_match_q_squared_over_12(self):
+        """Uniform rounding has variance q^2/12 and one-sided ASD sqrt(2*var/sps)."""
+        word_length = 16
+        fractional_bits = 15
+        sps = SPS
+        q = 2.0 ** (-fractional_bits)
+        model = rounding_noise(sps, word_length, fractional_bits)
+        assert model.lsb == pytest.approx(q)
+        assert model.variance == pytest.approx((q * q) / 12.0)
+        # LoopKit ASDs are one-sided, so the white density uses 2*variance/sps.
+        expected_asd = np.sqrt(2.0 * (q * q) / 12.0 / sps)
+        assert model.asd == pytest.approx(expected_asd)
+        f = np.linspace(0.0, 0.5 * sps, 2049)
+        asd = model.asd_spectrum(f)
+        np.testing.assert_allclose(asd, expected_asd)
+        rms = integral_rms(f, asd, [0.0, 0.5 * sps])
+        assert rms == pytest.approx(q / np.sqrt(12.0), rel=1e-4)
+
+    def test_word_length_does_not_change_the_lsb(self):
+        """q depends on fractional_bits; word_length only sets the range."""
+        short = rounding_noise(SPS, word_length=8, fractional_bits=5)
+        wide = rounding_noise(SPS, word_length=16, fractional_bits=5)
+        assert short.lsb == pytest.approx(wide.lsb)
+        assert short.variance == pytest.approx(wide.variance)
+        assert short.asd == pytest.approx(wide.asd)
+
+    def test_set_rounding_noise_attaches_the_model(self):
+        """An IIR block stores the rounding-noise record on the component."""
+        iir = IIRFilterComponent("IIR", SPS, [1.0], [1.0])
+        assert iir.rounding_noise is None
+        model = iir.set_rounding_noise(word_length=12, fractional_bits=11)
+        assert iir.rounding_noise is model
+        assert model.sps == pytest.approx(SPS)
+        assert model.fractional_bits == 11
+        iir.output_scale = 2.0
+        assert iir.rounding_noise is model
+
+    def test_quantized_filter_keeps_coefficient_record(self):
+        """set_rounding_noise fills the quantization metadata without changing taps."""
+        word_length = 16
+        fractional_bits = _frac_bits_for_range4(word_length)
+        iir = IIRFilterComponent.from_quantized_sos(
+            "IIR", SPS, SOS_FLOAT, word_length, fractional_bits
+        )
+        taps = np.array(iir.quantization.sos_quantized, copy=True)
+        assert iir.rounding_noise is None
+        model = iir.set_rounding_noise(word_length=18, fractional_bits=15)
+        assert iir.rounding_noise is model
+        assert iir.quantization.rounding_noise is model
+        np.testing.assert_array_equal(iir.quantization.sos_quantized, taps)
+        assert iir.quantization.word_length == word_length
+
+    def test_invalid_format_raises(self):
+        """The rounding-noise model uses the same word-length checks as quantization."""
+        with pytest.raises(ValueError, match="word_length"):
+            rounding_noise(SPS, word_length=1, fractional_bits=0)
+        with pytest.raises(ValueError, match="fractional_bits"):
+            rounding_noise(SPS, word_length=8, fractional_bits=8)
+        with pytest.raises(ValueError, match="sps"):
+            rounding_noise(0.0, word_length=8, fractional_bits=4)
