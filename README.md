@@ -11,13 +11,13 @@ A Python library for modeling, analyzing, and simulating feedback control loops,
 
 ## 🔧 What is `loopkit`?
 
-`loopkit` provides an object-oriented framework for building and analyzing control loops as directed graphs of signal-processing components. It supports:
+`loopkit` provides an object-oriented framework for building and analyzing a feedback loop as an ordered chain of signal-processing components with unity feedback. It supports:
 
 - Modular design of control systems using Python classes and NumPy/Scipy tools
 - Construction of linear time-invariant (LTI) models via symbolic transfer functions or tabulated data
 - Frequency-domain and time-domain simulation of system behavior
 - Visualization and analysis of loop stability, gain, noise propagation, and performance
-- Extensibility through subclassing and dynamic graph generation
+- Extensibility through subclassing `Component` and `LOOP`
 
 The library is designed with scientific control systems in mind—especially applications in optics, interferometry, and laser metrology.
 
@@ -26,7 +26,7 @@ The library is designed with scientific control systems in mind—especially app
 ## 🧩 Key Features
 
 - **Component-based modeling**: Each system block is a `Component` with defined transfer functions, inputs, and outputs.
-- **Flexible interconnection**: Loops are defined by connecting components into directed graphs, not just serial chains.
+- **Ordered chain**: A `LOOP` multiplies its components in insertion order. With unity feedback, the closed-loop gain is `G / (1 + G)`.
 - **Simulation support**: Built-in methods to simulate step responses, noise propagation, and open/closed-loop behavior.
 - **Plotting utilities**: Visualize Bode plots, noise budgets, signal flow graphs, and more.
 - **Extensible**: Easily define custom blocks, auto-generate loop structures, and integrate with hardware configurations.
@@ -132,7 +132,7 @@ Documentation: <https://mdovale.github.io/LoopKit/>.
 
 ## 💡 Design Philosophy
 
-- Favor explicit, graph-based design over implicit signal paths
+- Represent the loop as an ordered chain of components with unity feedback
 - Maintain clarity between loop structure and numerical simulation
 - Support rapid prototyping of complex control systems
 - Blend symbolic (transfer function) and numeric (data-driven) components
