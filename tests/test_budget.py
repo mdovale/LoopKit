@@ -8,6 +8,7 @@ from matplotlib.axes import Axes
 from loopkit.budget import NoiseBudget, NoiseSource
 from loopkit.component import Component
 from loopkit.dimension import Dimension
+from loopkit.dsp import integral_rms
 from loopkit.loop import LOOP
 from loopkit.loops import PLL
 
@@ -367,3 +368,28 @@ def test_plot_empty_budget_raises():
     budget = NoiseBudget(_demo_loop(), f=F, observe="PD")
     with pytest.raises(ValueError, match="no sources"):
         budget.plot()
+
+
+def test_rms_table_lists_each_source_rms_and_share():
+    """rms_table() reports each source RMS from integral_rms and a share."""
+    budget = _two_source_budget()
+    table = budget.rms_table()
+    contrib = budget.contributions()
+    assert [row.name for row in table.rows] == ["laser frequency", "sensor noise"]
+    for row in table.rows:
+        expected = integral_rms(budget.f, contrib[row.name])
+        assert row.rms == pytest.approx(expected)
+        assert 0.0 <= row.share <= 1.0
+    assert table.total_rms == pytest.approx(integral_rms(budget.f, budget.total_asd()))
+    text = str(table)
+    assert "laser frequency" in text
+    assert "sensor noise" in text
+    assert "total" in text
+    assert "Hz" in text
+
+
+def test_rms_table_empty_budget_raises():
+    """Tabulating a budget with no sources raises ValueError."""
+    budget = NoiseBudget(_demo_loop(), f=F, observe="PD")
+    with pytest.raises(ValueError, match="no sources"):
+        budget.rms_table()

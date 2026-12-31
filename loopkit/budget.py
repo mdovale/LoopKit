@@ -37,17 +37,78 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Union
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from loopkit.dimension import Dimension
+from loopkit.dsp import integral_rms
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
 UnitLike = Union[Dimension, str, None]
+PassBand = Optional[Union[tuple[float, float], list[float]]]
+
+
+class RmsContribution(NamedTuple):
+    """Integrated RMS of one source and its share of the total RMS power."""
+
+    name: str
+    rms: float
+    share: float
+
+
+class RmsTable:
+    """Readable RMS budget: one row per source, plus the quadrature total.
+
+    ``rows`` holds the structured records. ``str(table)`` is a plain-text
+    table with the source name, RMS, and share of total RMS power.
+    """
+
+    def __init__(
+        self,
+        rows: tuple[RmsContribution, ...],
+        total_rms: float,
+        unit: Dimension,
+        pass_band: Optional[tuple[float, float]] = None,
+    ) -> None:
+        self.rows = rows
+        self.total_rms = float(total_rms)
+        self.unit = unit
+        self.pass_band = pass_band
+
+    def __iter__(self):
+        return iter(self.rows)
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def __repr__(self) -> str:
+        return (
+            f"RmsTable(n_sources={len(self.rows)}, "
+            f"total_rms={self.total_rms:.6e})"
+        )
+
+    def __str__(self) -> str:
+        unit = self.unit.unit_string() or "1"
+        name_width = max(
+            [len("Source"), len("total"), *(len(row.name) for row in self.rows)]
+        )
+        header = f"{'Source':<{name_width}}  {'RMS (' + unit + ')':>16}  {'Share':>8}"
+        rule = "-" * len(header)
+        lines = [header, rule]
+        for row in self.rows:
+            lines.append(
+                f"{row.name:<{name_width}}  {row.rms:16.6e}  {row.share:8.4f}"
+            )
+        lines.append(rule)
+        total_share = 1.0 if self.total_rms > 0.0 else 0.0
+        lines.append(
+            f"{'total':<{name_width}}  {self.total_rms:16.6e}  {total_share:8.4f}"
+        )
+        return "\n".join(lines)
 
 
 def as_dimension(unit: UnitLike) -> Dimension:
@@ -244,6 +305,7 @@ class NoiseBudget:
     the loop on ``f`` and requires every source grid to match ``f``. A later
     multi-rate path can resample a source whose ``sps`` differs from the
     observation node. ``plot()`` draws each contribution and the total.
+    ``rms_table()`` integrates those spectra with ``integral_rms``.
     """
 
     def __init__(
@@ -346,6 +408,42 @@ class NoiseBudget:
                 ax.legend()
             ax.grid(True, which="both")
         return ax
+
+    def rms_table(self, pass_band: PassBand = None) -> RmsTable:
+        """Return each source RMS and its share of the total RMS power.
+
+        Each spectrum is integrated with ``loopkit.dsp.integral_rms``.
+        ``pass_band`` is ``(f_min, f_max)`` in hertz and is forwarded to that
+        helper. ``None`` uses the whole budget grid.
+
+        The share of source ``i`` is ``rms_i**2 / total_rms**2``. Independent
+        sources add in quadrature, so the shares of RMS power sum to one when
+        the total RMS is positive. A zero total gives every source a share of
+        zero.
+
+        Returns
+        -------
+        RmsTable
+            Rows in source insertion order. ``str(table)`` is a text table.
+        """
+        contrib = self.contributions()
+        total = self.total_asd()
+        total_rms = integral_rms(self.f, total, pass_band=pass_band)
+        total_power = total_rms * total_rms
+        rows = []
+        for name, asd in contrib.items():
+            rms = integral_rms(self.f, asd, pass_band=pass_band)
+            share = 0.0 if total_power == 0.0 else (rms * rms) / total_power
+            rows.append(RmsContribution(name=name, rms=rms, share=share))
+        stored_band = None
+        if pass_band is not None:
+            stored_band = (float(pass_band[0]), float(pass_band[1]))
+        return RmsTable(
+            rows=tuple(rows),
+            total_rms=total_rms,
+            unit=self.unit,
+            pass_band=stored_band,
+        )
 
     def contributions(self) -> Dict[str, NDArray[np.floating]]:
         """Return each source ASD after propagation to the observation point.
