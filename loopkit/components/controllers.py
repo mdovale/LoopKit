@@ -35,6 +35,7 @@
 #
 from __future__ import annotations
 
+import warnings
 from functools import partial
 from typing import Any, Literal, Optional, Tuple
 
@@ -52,6 +53,16 @@ from loopkit.components._validation import (
 )
 
 
+_GAIN_SCALE_OMITTED = object()
+
+_GAIN_SCALE_OMITTED_WARNING = (
+    "Controller gains are interpreted as log2 exponents because gain_scale "
+    "was omitted. Pass gain_scale='log2' to keep this behavior, or "
+    "gain_scale='linear' to use direct gain values. LoopKit 2.0 will default "
+    "gain_scale to 'linear'."
+)
+
+
 def _validate_gain_scale(value: str) -> Literal["log2", "linear"]:
     """Validate gain_scale is 'log2' or 'linear'."""
     if value not in ("log2", "linear"):
@@ -59,6 +70,29 @@ def _validate_gain_scale(value: str) -> Literal["log2", "linear"]:
             f"gain_scale must be 'log2' or 'linear', got {value!r}"
         )
     return value
+
+
+def _resolve_gain_scale(gain_scale: Any) -> Literal["log2", "linear"]:
+    """Return the gain scale, warning when the caller left it implicit."""
+    if gain_scale is _GAIN_SCALE_OMITTED:
+        warnings.warn(
+            _GAIN_SCALE_OMITTED_WARNING,
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        return "log2"
+    return _validate_gain_scale(gain_scale)
+
+
+def _effective_gain(name: str, value: float, gain_scale: str) -> float:
+    """Convert a constructor or setter gain to the stored linear value."""
+    numeric = _validate_numeric(name, value)
+    return 2**numeric if gain_scale == "log2" else numeric
+
+
+def _constructor_gain(linear: float, gain_scale: str) -> float:
+    """Convert a stored linear gain back to the constructor argument."""
+    return float(np.log2(linear)) if gain_scale == "log2" else linear
 
 
 class PIControllerComponent(Component):
@@ -79,8 +113,10 @@ class PIControllerComponent(Component):
     Ki : float
         Integral gain. Interpretation depends on gain_scale.
     gain_scale : str, optional
-        - "log2": Kp, Ki are log₂ exponents (gain = 2^Kp). Default.
+        - "log2": Kp, Ki are log₂ exponents (gain = 2^Kp). Current default.
         - "linear": Kp, Ki are direct gain values.
+        Omitting gain_scale keeps the log2 interpretation and raises
+        DeprecationWarning. LoopKit 2.0 will default to "linear".
 
     Attributes
     ----------
@@ -96,18 +132,12 @@ class PIControllerComponent(Component):
         sps: float,
         Kp: float,
         Ki: float,
-        gain_scale: Literal["log2", "linear"] = "log2",
+        gain_scale: Any = _GAIN_SCALE_OMITTED,
     ) -> None:
         sps_f = _validate_positive("sps", sps)
-        self._gain_scale = _validate_gain_scale(gain_scale)
-        kp_val = _validate_numeric("Kp", Kp)
-        ki_val = _validate_numeric("Ki", Ki)
-        if self._gain_scale == "log2":
-            self._Kp = 2**kp_val
-            self._Ki = 2**ki_val
-        else:
-            self._Kp = kp_val
-            self._Ki = ki_val
+        self._gain_scale = _resolve_gain_scale(gain_scale)
+        self._Kp = _effective_gain("Kp", Kp, self._gain_scale)
+        self._Ki = _effective_gain("Ki", Ki, self._gain_scale)
         p_comp = Component(
             "P",
             sps_f,
@@ -145,10 +175,8 @@ class PIControllerComponent(Component):
 
     def __deepcopy__(self, memo: dict[int, Any]) -> PIControllerComponent:
         new_obj = PIControllerComponent.__new__(PIControllerComponent)
-        if self._gain_scale == "log2":
-            kp_arg, ki_arg = np.log2(self._Kp), np.log2(self._Ki)
-        else:
-            kp_arg, ki_arg = self._Kp, self._Ki
+        kp_arg = _constructor_gain(self._Kp, self._gain_scale)
+        ki_arg = _constructor_gain(self._Ki, self._gain_scale)
         new_obj.__init__(
             self.name, self.sps, kp_arg, ki_arg, gain_scale=self._gain_scale
         )
@@ -162,8 +190,7 @@ class PIControllerComponent(Component):
 
     @Kp.setter
     def Kp(self, value: float) -> None:
-        v = _validate_numeric("Kp", value)
-        self._Kp = 2**v if self._gain_scale == "log2" else v
+        self._Kp = _effective_gain("Kp", value, self._gain_scale)
         self.update_component()
 
     @property
@@ -172,8 +199,7 @@ class PIControllerComponent(Component):
 
     @Ki.setter
     def Ki(self, value: float) -> None:
-        v = _validate_numeric("Ki", value)
-        self._Ki = 2**v if self._gain_scale == "log2" else v
+        self._Ki = _effective_gain("Ki", value, self._gain_scale)
         self.update_component()
 
     def update_component(self) -> None:
@@ -206,11 +232,16 @@ class DoubleIntegratorComponent(Component):
     sps : float
         Sample rate in Hz.
     Ki : float
-        Gain of first integrator (log2 scale).
+        Gain of first integrator. Interpretation depends on gain_scale.
     Kii : float
-        Gain of second integrator (log2 scale).
+        Gain of second integrator. Interpretation depends on gain_scale.
     extrapolate : tuple(bool, float)
         (Enable extrapolation, transition frequency)
+    gain_scale : str, optional
+        - "log2": Ki, Kii are log₂ exponents (gain = 2^Ki). Current default.
+        - "linear": Ki, Kii are direct gain values.
+        Omitting gain_scale keeps the log2 interpretation and raises
+        DeprecationWarning. LoopKit 2.0 will default to "linear".
 
     Attributes
     ----------
@@ -227,11 +258,13 @@ class DoubleIntegratorComponent(Component):
         Ki: float,
         Kii: float,
         extrapolate: Tuple[bool, float],
+        gain_scale: Any = _GAIN_SCALE_OMITTED,
     ) -> None:
         sps_f = _validate_positive("sps", sps)
         self._extrapolate: Tuple[bool, float] = _validate_extrapolate(extrapolate)
-        self._Ki = 2 ** _validate_numeric("Ki", Ki)
-        self._Kii = 2 ** _validate_numeric("Kii", Kii)
+        self._gain_scale = _resolve_gain_scale(gain_scale)
+        self._Ki = _effective_gain("Ki", Ki, self._gain_scale)
+        self._Kii = _effective_gain("Kii", Kii, self._gain_scale)
         i_comp = Component(
             "I",
             sps_f,
@@ -264,6 +297,10 @@ class DoubleIntegratorComponent(Component):
         self.properties = {
             "Ki": (lambda: self.Ki, lambda value: setattr(self, "Ki", value)),
             "Kii": (lambda: self.Kii, lambda value: setattr(self, "Kii", value)),
+            "gain_scale": (
+                lambda: self.gain_scale,
+                lambda value: setattr(self, "gain_scale", value),
+            ),
         }
 
     @property
@@ -271,14 +308,25 @@ class DoubleIntegratorComponent(Component):
         """Immutable (enable, f_trans) tuple for double-integrator extrapolation."""
         return self._extrapolate
 
+    @property
+    def gain_scale(self) -> Literal["log2", "linear"]:
+        """Scale for Ki/Kii: 'log2' (gain = 2^Ki) or 'linear' (direct gain)."""
+        return self._gain_scale
+
+    @gain_scale.setter
+    def gain_scale(self, value: Literal["log2", "linear"]) -> None:
+        self._gain_scale = _validate_gain_scale(value)
+        self.update_component()
+
     def __deepcopy__(self, memo: dict[int, Any]) -> DoubleIntegratorComponent:
         new_obj = DoubleIntegratorComponent.__new__(DoubleIntegratorComponent)
         new_obj.__init__(
             self.name,
             self.sps,
-            np.log2(self._Ki),
-            np.log2(self._Kii),
+            _constructor_gain(self._Ki, self._gain_scale),
+            _constructor_gain(self._Kii, self._gain_scale),
             self._extrapolate,
+            gain_scale=self._gain_scale,
         )
         if getattr(self, "_loop", None) is not None:
             new_obj._loop = self._loop
@@ -290,7 +338,7 @@ class DoubleIntegratorComponent(Component):
 
     @Ki.setter
     def Ki(self, value: float) -> None:
-        self._Ki = 2 ** _validate_numeric("Ki", value)
+        self._Ki = _effective_gain("Ki", value, self._gain_scale)
         self.update_component()
 
     @property
@@ -299,7 +347,7 @@ class DoubleIntegratorComponent(Component):
 
     @Kii.setter
     def Kii(self, value: float) -> None:
-        self._Kii = 2 ** _validate_numeric("Kii", value)
+        self._Kii = _effective_gain("Kii", value, self._gain_scale)
         self.update_component()
 
     def update_component(self) -> None:
@@ -350,13 +398,18 @@ class PIIControllerComponent(Component):
     sps : float
         Sample rate in Hz.
     Kp : float
-        Proportional gain (log₂ scale).
+        Proportional gain. Interpretation depends on gain_scale.
     Ki : float
-        First integrator gain (log₂ scale).
+        First integrator gain. Interpretation depends on gain_scale.
     Kii : float
-        Second integrator gain (log₂ scale).
+        Second integrator gain. Interpretation depends on gain_scale.
     extrapolate : tuple(bool, float)
         Tuple (enable_extrapolation, transition_frequency) for the double integrator.
+    gain_scale : str, optional
+        - "log2": gains are log₂ exponents (gain = 2^Kp). Current default.
+        - "linear": gains are direct gain values.
+        Omitting gain_scale keeps the log2 interpretation and raises
+        DeprecationWarning. LoopKit 2.0 will default to "linear".
 
     Attributes
     ----------
@@ -376,12 +429,14 @@ class PIIControllerComponent(Component):
         Ki: float,
         Kii: float,
         extrapolate: Tuple[bool, float] = (False, 1e2),
+        gain_scale: Any = _GAIN_SCALE_OMITTED,
     ) -> None:
         sps_f = _validate_positive("sps", sps)
         self._extrapolate: Tuple[bool, float] = _validate_extrapolate(extrapolate)
-        self._Kp = 2 ** _validate_numeric("Kp", Kp)
-        self._Ki = 2 ** _validate_numeric("Ki", Ki)
-        self._Kii = 2 ** _validate_numeric("Kii", Kii)
+        self._gain_scale = _resolve_gain_scale(gain_scale)
+        self._Kp = _effective_gain("Kp", Kp, self._gain_scale)
+        self._Ki = _effective_gain("Ki", Ki, self._gain_scale)
+        self._Kii = _effective_gain("Kii", Kii, self._gain_scale)
 
         p_comp = Component(
             "P",
@@ -432,6 +487,10 @@ class PIIControllerComponent(Component):
             "Kp": (lambda: self.Kp, lambda value: setattr(self, "Kp", value)),
             "Ki": (lambda: self.Ki, lambda value: setattr(self, "Ki", value)),
             "Kii": (lambda: self.Kii, lambda value: setattr(self, "Kii", value)),
+            "gain_scale": (
+                lambda: self.gain_scale,
+                lambda value: setattr(self, "gain_scale", value),
+            ),
         }
 
     @property
@@ -439,15 +498,26 @@ class PIIControllerComponent(Component):
         """Immutable (enable, f_trans) tuple for double-integrator extrapolation."""
         return self._extrapolate
 
+    @property
+    def gain_scale(self) -> Literal["log2", "linear"]:
+        """Scale for Kp/Ki/Kii: 'log2' (gain = 2^Kp) or 'linear' (direct gain)."""
+        return self._gain_scale
+
+    @gain_scale.setter
+    def gain_scale(self, value: Literal["log2", "linear"]) -> None:
+        self._gain_scale = _validate_gain_scale(value)
+        self.update_component()
+
     def __deepcopy__(self, memo: dict[int, Any]) -> PIIControllerComponent:
         new_obj = PIIControllerComponent.__new__(PIIControllerComponent)
         new_obj.__init__(
             self.name,
             self.sps,
-            np.log2(self._Kp),
-            np.log2(self._Ki),
-            np.log2(self._Kii),
+            _constructor_gain(self._Kp, self._gain_scale),
+            _constructor_gain(self._Ki, self._gain_scale),
+            _constructor_gain(self._Kii, self._gain_scale),
             self._extrapolate,
+            gain_scale=self._gain_scale,
         )
         if getattr(self, "_loop", None) is not None:
             new_obj._loop = self._loop
@@ -459,7 +529,7 @@ class PIIControllerComponent(Component):
 
     @Kp.setter
     def Kp(self, value: float) -> None:
-        self._Kp = 2 ** _validate_numeric("Kp", value)
+        self._Kp = _effective_gain("Kp", value, self._gain_scale)
         self.update_component()
 
     @property
@@ -468,7 +538,7 @@ class PIIControllerComponent(Component):
 
     @Ki.setter
     def Ki(self, value: float) -> None:
-        self._Ki = 2 ** _validate_numeric("Ki", value)
+        self._Ki = _effective_gain("Ki", value, self._gain_scale)
         self.update_component()
 
     @property
@@ -477,7 +547,7 @@ class PIIControllerComponent(Component):
 
     @Kii.setter
     def Kii(self, value: float) -> None:
-        self._Kii = 2 ** _validate_numeric("Kii", value)
+        self._Kii = _effective_gain("Kii", value, self._gain_scale)
         self.update_component()
 
     def update_component(self) -> None:

@@ -180,7 +180,9 @@ class PLL(LOOP):
         # PI controller
         if "PI" not in _but:
             self.add_component(
-                lc.PIControllerComponent("PI", self.sps, self._kp, self._ki)
+                lc.PIControllerComponent(
+                    "PI", self.sps, self._kp, self._ki, gain_scale="log2"
+                )
             )
 
         # PA
