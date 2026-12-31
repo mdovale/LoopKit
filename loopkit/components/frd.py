@@ -31,16 +31,20 @@
 from __future__ import annotations
 
 from functools import partial
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, NamedTuple, Optional, Tuple
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy.signal import cont2discrete, invres
 
 from loopkit.component import Component
 from loopkit.dimension import Dimension
 from loopkit.loopmath import tf_power_extrapolate
+from loopkit.vectfit3 import opts as vectfit_opts
+from loopkit.vectfit3 import vectfit
 
 from ._validation import (
+    _validate_int_positive,
     _validate_numeric,
     _validate_positive,
     _validate_str_non_empty,
@@ -354,6 +358,88 @@ def evaluate_frd(
     return values.reshape(query.shape)
 
 
+class RationalFit(NamedTuple):
+    """Rational model of an FRD, with the sample-wise fit error."""
+
+    component: Component
+    rms_error: float
+    max_rel_error: float
+
+
+def starting_poles_for_band(
+    f: NDArray[np.floating[Any]],
+    order: int,
+) -> NDArray[np.complex128]:
+    """Complex starting poles with weak damping, spaced over the sample band."""
+    omega = 2.0 * np.pi * np.asarray(f, dtype=float)
+    omega_min = float(np.min(omega))
+    omega_max = float(np.max(omega))
+    poles = []
+    n_pairs = order // 2
+    if n_pairs:
+        if omega_min == omega_max:
+            betas = np.full(n_pairs, omega_min)
+        else:
+            betas = np.logspace(np.log10(omega_min), np.log10(omega_max), n_pairs)
+        for beta in betas:
+            alpha = float(beta) / 100.0
+            poles.append(-alpha + 1.0j * float(beta))
+            poles.append(-alpha - 1.0j * float(beta))
+    if order % 2:
+        poles.append(-np.sqrt(omega_min * omega_max))
+    return np.asarray(poles, dtype=complex)
+
+
+def _prune_weak_terms(
+    poles: NDArray[np.complex128],
+    residues: NDArray[np.complex128],
+    s: NDArray[np.complex128],
+    response: NDArray[np.complex128],
+    rel: float = 1e-8,
+) -> Tuple[NDArray[np.complex128], NDArray[np.complex128]]:
+    """Drop partial fractions that do not move the response on the sample grid."""
+    scale = float(np.max(np.abs(response)))
+    if scale == 0.0:
+        scale = 1.0
+    keep = []
+    contributions = []
+    for index, (pole, residue) in enumerate(zip(poles, residues)):
+        contribution = float(np.max(np.abs(residue / (s - pole))))
+        contributions.append(contribution)
+        if contribution >= rel * scale:
+            keep.append(index)
+    if not keep:
+        keep = [int(np.argmax(contributions))]
+    index = np.asarray(keep, dtype=int)
+    return poles[index], residues[index]
+
+
+def _real_polynomial(coefficients: ArrayLike) -> NDArray[np.float64]:
+    values = np.real_if_close(np.asarray(coefficients), tol=1000)
+    real = np.asarray(np.real(values), dtype=float).reshape(-1)
+    nonzero = np.flatnonzero(np.abs(real) > 0.0)
+    if nonzero.size == 0:
+        return np.array([0.0])
+    return real[nonzero[0] :]
+
+
+def evaluate_rational_fit(
+    f: ArrayLike,
+    component: Component,
+) -> NDArray[np.complexfloating[Any, Any]]:
+    """Evaluate a fitted rational model with the bilinear frequency map."""
+    freq = np.asarray(f, dtype=float)
+    z = np.exp(1j * 2.0 * np.pi * freq / component.sps)
+    s = 2.0 * component.sps * (z - 1.0) / (z + 1.0)
+    poles = component._fit_poles
+    residues = component._fit_residues
+    response = np.full(freq.shape, component._fit_d, dtype=complex)
+    for pole, residue in zip(poles, residues):
+        response = response + residue / (s - pole)
+    response = response + component._fit_e * s
+    return response
+
+
 class FRDComponent(Component):
     """
     Loop component defined by measured frequency-response samples.
@@ -467,3 +553,89 @@ class FRDComponent(Component):
         if getattr(self, "_loop", None) is not None:
             new_obj._loop = self._loop
         return new_obj
+
+    def to_rational(
+        self,
+        order: int = 6,
+        n_iter: int = 8,
+    ) -> RationalFit:
+        """
+        Fit a rational model to the measured samples.
+
+        Parameters
+        ----------
+        order : int, optional
+            Number of poles in the fit. Defaults to 6.
+        n_iter : int, optional
+            Number of pole-relocation iterations. Defaults to 8.
+
+        Returns
+        -------
+        RationalFit
+            ``component`` is a discrete rational ``Component`` with the
+            same name, sample rate, and unit. ``rms_error`` is the RMS of
+            ``|fit - sample|``. ``max_rel_error`` is the largest
+            ``|fit - sample| / |sample|`` over the samples, using a floor
+            of ``1e-30`` on the denominator.
+        """
+        order_i = _validate_int_positive("order", order)
+        n_iter_i = _validate_int_positive("n_iter", n_iter)
+        if self.f.size < 2:
+            raise ValueError("to_rational needs at least two frequency samples")
+        if order_i > self.f.size:
+            raise ValueError(
+                f"order must be at most the number of samples, got {order_i} "
+                f"and {self.f.size}"
+            )
+
+        s = 1j * 2.0 * np.pi * self.f
+        poles = starting_poles_for_band(self.f, order_i)
+        weights = np.ones(self.f.size, dtype=float)
+        local = dict(vectfit_opts)
+        local["spy1"] = False
+        local["spy2"] = False
+        local["errplot"] = False
+        local["asymp"] = 2
+
+        ser = None
+        for _ in range(n_iter_i):
+            result = vectfit(self.response, s, poles, weights, opts=local)
+            if result is False:
+                raise RuntimeError("vector fitting rejected the FRD samples")
+            ser, poles, _rms, _fit = result
+
+        residues = np.asarray(ser["C"], dtype=complex).reshape(-1)
+        d_term = float(np.asarray(ser["D"], dtype=float).reshape(-1)[0])
+        e_term = 0.0
+        poles = np.asarray(poles, dtype=complex).reshape(-1)
+        poles, residues = _prune_weak_terms(poles, residues, s, self.response)
+
+        direct = [d_term] if e_term == 0.0 else [e_term, d_term]
+        nume_s, deno_s = invres(residues, poles, direct)
+        nume_s = _real_polynomial(nume_s)
+        deno_s = _real_polynomial(deno_s)
+        discrete = cont2discrete(
+            (nume_s, deno_s),
+            dt=1.0 / self.sps,
+            method="bilinear",
+        )
+        fitted = Component(
+            self.name,
+            self.sps,
+            nume=np.asarray(discrete[0], dtype=float).reshape(-1),
+            deno=np.asarray(discrete[1], dtype=float).reshape(-1),
+            unit=self.unit,
+        )
+        fitted._fit_poles = poles
+        fitted._fit_residues = residues
+        fitted._fit_d = d_term
+        fitted._fit_e = e_term
+        fitted.TF = partial(evaluate_rational_fit, component=fitted)
+        fitted._recreate_derived_attrs()
+
+        h_fit = np.asarray(fitted.TF(f=self.f), dtype=complex)
+        delta = h_fit - self.response
+        rms_error = float(np.sqrt(np.mean(np.abs(delta) ** 2)))
+        denom = np.maximum(np.abs(self.response), 1e-30)
+        max_rel_error = float(np.max(np.abs(delta) / denom))
+        return RationalFit(fitted, rms_error, max_rel_error)
