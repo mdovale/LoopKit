@@ -61,15 +61,15 @@ LOOP(sps, component_list=None, name="Loop")
 
 ### Noise
 
-`noise_propagation_asd(f, asd, unit=None, _from="PD", _to=None, view=False, isTF=True)` multiplies `asd` by the magnitude of the closed path from `_from` up to but not including `_to`. `f` and `asd` are in hertz and in amplitude spectral density. `unit` defaults to dimensionless and is multiplied by the path component's unit. The return is `(asd_prop, unit_prop, bode, rms)`.
+`noise_propagation_asd(f, asd, unit=None, _from=None, _to=None, view=False, isTF=True)` multiplies `asd` by the magnitude of the closed path from `_from` up to but not including `_to`. `f` and `asd` are in hertz and in amplitude spectral density. `unit` defaults to dimensionless and is multiplied by the path component's unit. The return is `(asd_prop, unit_prop, bode, rms)`.
 
 - `asd_prop` has the same length as `f`
 - `bode` is `{"f", "mag", "phase"}` with `phase` in radians
 - `rms` is `integral_rms(f, asd_prop, [0, inf])`
 
-Omitting `_from` still starts at `"PD"` and raises `DeprecationWarning`. A loop without that name raises `ValueError` until you pass a real start name. LoopKit 2.0 will start at the first component. See [Deprecations](../deprecations.md). `isTF=True` is the path above. `isTF=False` unpacks `Component.bode` as three values, which that method does not return. Leave `isTF` at its default.
+Omitting `_from` starts at the first component. Passing `_from="PD"` still starts at `"PD"` when that node exists. An empty loop raises `ValueError`. See [Deprecations](../deprecations.md). `isTF=True` is the path above. `isTF=False` unpacks `Component.bode` as three values, which that method does not return. Leave `isTF` at its default.
 
-`noise_propagation_t(tau, noise, unit=None, _from="PD", _to=None, view=False)` runs `control.forced_response` on the closed path's `TE`. `tau` is time in seconds. The return is `(noise_prop, unit_prop)`.
+`noise_propagation_t(tau, noise, unit=None, _from=None, _to=None, view=False)` runs `control.forced_response` on the closed path's `TE`. `tau` is time in seconds. The return is `(noise_prop, unit_prop)`. Omitting `_from` starts at the first component.
 
 ### Plots
 

@@ -20,15 +20,11 @@ pi = PIControllerComponent("PI", sps, Kp=3, Ki=1, gain_scale="log2")
 
 ## Noise start node `"PD"`
 
-`LOOP.noise_propagation_asd` and `LOOP.noise_propagation_t` still start at `"PD"` when `_from` is omitted. That call raises:
-
-```
-noise propagation start node defaults to 'PD' because _from was omitted. Pass _from explicitly. LoopKit 2.0 will start at the first component.
-```
-
-Replacement: pass `_from` with the component name you want. A loop that has no `"PD"` component still raises `ValueError` until `_from` names a real start node. LoopKit 2.0 will start at the first component when `_from` is omitted.
+Removed in LoopKit 2.0. `LOOP.noise_propagation_asd` and `LOOP.noise_propagation_t` start at the first component when `_from` is omitted. That call raises no warning. Pass `_from="PD"` to start at a node named `"PD"` when that node exists.
 
 ```python
+propagated, unit, bode, rms = loop.noise_propagation_asd(f, asd)
+
 propagated, unit, bode, rms = loop.noise_propagation_asd(
     f, asd, _from="PD"
 )
@@ -36,16 +32,14 @@ propagated, unit, bode, rms = loop.noise_propagation_asd(
 
 ## `NPROLaserLock.noise_propagation_asd` path arguments
 
-`NPROLaserLock.noise_propagation_asd` still ignores `_from` and `_to`. Passing either argument raises:
-
-```
-NPROLaserLock.noise_propagation_asd currently ignores _from and _to. LoopKit 2.0 will honor these path arguments.
-```
-
-Replacement: omit `_from` and `_to` for the current closed-loop sensitivity result. LoopKit 2.0 will honor those path arguments.
+Removed in LoopKit 2.0. `_from` and `_to` select the propagation path. Omitting both arguments still returns the combined closed-loop sensitivity `1/(1+G)`. A path whose nodes sit on the PZT loop or the temperature loop matches `LOOP.noise_propagation_asd` on that loop. Nodes that exist on both loops follow the PZT loop.
 
 ```python
 asd_prop, unit, bode, rms = npro.noise_propagation_asd(f, asd)
+
+asd_prop, unit, bode, rms = npro.noise_propagation_asd(
+    f, asd, _from="Fpll", _to="pztFcond"
+)
 ```
 
 ## `old_parameter_sweep_1d`
