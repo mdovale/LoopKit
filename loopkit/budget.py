@@ -1,0 +1,184 @@
+# BSD 3-Clause License
+
+# Copyright (c) 2025, Miguel Dovale
+
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+
+# 1. Redistributions of source code must retain the above copyright notice, this
+#    list of conditions and the following disclaimer.
+
+# 2. Redistributions in binary form must reproduce the above copyright notice,
+#    this list of conditions and the following disclaimer in the documentation
+#    and/or other materials provided with the distribution.
+
+# 3. Neither the name of the copyright holder nor the names of its
+#    contributors may be used to endorse or promote products derived from
+#    this software without specific prior written permission.
+
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+# FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# This software may be subject to U.S. export control laws. By accepting this
+# software, the user agrees to comply with all applicable U.S. export laws and
+# regulations. User has the responsibility to obtain export licenses, or other
+# export authority as may be required before exporting such information to
+# foreign countries or providing access to foreign persons.
+#
+"""Noise sources and multi-source noise budgets on a LOOP."""
+
+from __future__ import annotations
+
+from typing import Optional, Union
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from loopkit.dimension import Dimension
+
+UnitLike = Union[Dimension, str, None]
+
+
+def as_dimension(unit: UnitLike) -> Dimension:
+    """Return a Dimension from a Dimension, a unit string, or None.
+
+    ``None`` and an empty string are dimensionless. A string uses ``*``
+    between tokens and one ``/`` between numerator and denominator, matching
+    ``Dimension.unit_string()``. ``Hz`` becomes ``Dimension(["Hz"])``.
+    """
+    if unit is None:
+        return Dimension(dimensionless=True)
+    if isinstance(unit, Dimension):
+        return unit
+    if not isinstance(unit, str):
+        raise ValueError(
+            f"unit must be a Dimension, a string, or None, got {type(unit).__name__}"
+        )
+    text = unit.strip()
+    if text == "" or text == "1":
+        return Dimension(dimensionless=True)
+    if text.count("/") > 1:
+        raise ValueError(f"unit string must contain at most one '/', got {unit!r}")
+    if "/" in text:
+        numerator, denominator = text.split("/", 1)
+    else:
+        numerator, denominator = text, ""
+    numes = _unit_tokens(numerator, side="numerator", original=unit)
+    denos = _unit_tokens(denominator, side="denominator", original=unit)
+    if not numes and not denos:
+        return Dimension(dimensionless=True)
+    return Dimension(numes, denos)
+
+
+def _unit_tokens(part: str, side: str, original: str) -> list[str]:
+    text = part.strip()
+    if text == "" or text == "1":
+        return []
+    tokens = [token.strip() for token in text.split("*")]
+    if any(token == "" for token in tokens):
+        raise ValueError(f"unit string has an empty {side} token: {original!r}")
+    return tokens
+
+
+def _as_1d_float(name: str, values: ArrayLike) -> NDArray[np.floating]:
+    array = np.asarray(values, dtype=float)
+    if array.ndim != 1:
+        raise ValueError(f"{name} must be a 1-D array, got shape {array.shape}")
+    if array.size == 0:
+        raise ValueError(f"{name} must contain at least one sample")
+    return np.array(array, dtype=float, copy=True)
+
+
+def _validate_frequency(f: ArrayLike) -> NDArray[np.floating]:
+    freq = _as_1d_float("f", f)
+    if not np.all(np.isfinite(freq)):
+        raise ValueError("f must contain only finite values")
+    if freq.size > 1 and not np.all(np.diff(freq) > 0):
+        raise ValueError("f must be strictly increasing")
+    return freq
+
+
+def _validate_asd(asd: ArrayLike, f: NDArray[np.floating]) -> NDArray[np.floating]:
+    spectrum = np.asarray(asd, dtype=float)
+    if spectrum.shape != f.shape:
+        raise ValueError(
+            f"asd shape {spectrum.shape} does not match f shape {f.shape}"
+        )
+    spectrum = np.array(spectrum, dtype=float, copy=True)
+    if not np.all(np.isfinite(spectrum)):
+        raise ValueError("asd must contain only finite values")
+    if np.any(spectrum < 0):
+        raise ValueError("asd must be non-negative")
+    return spectrum
+
+
+def _validate_name(name: str, field: str) -> str:
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(f"{field} must be a non-empty string, got {name!r}")
+    return name.strip()
+
+
+class NoiseSource:
+    """One amplitude spectral density injected at a named loop node.
+
+    Parameters
+    ----------
+    name : str
+        Label used as the key in budget contributions.
+    f : array_like
+        Frequency grid in hertz. Must be 1-D, finite, and strictly increasing.
+    asd : array_like
+        Amplitude spectral density on ``f``. Same shape as ``f``, finite, and
+        non-negative. The unit excludes the ``1/sqrt(Hz)`` factor, matching
+        ``LOOP.noise_propagation_asd``.
+    inject : str
+        Component name where the noise enters the loop. The name is checked
+        against the loop when the source is added to a ``NoiseBudget``.
+    unit : Dimension, str, or None, optional
+        Unit of ``asd``. ``None`` is dimensionless. A string such as ``"Hz"``
+        is parsed into a ``Dimension``.
+    sps : float, optional
+        Sample rate of this source in hertz. Stored for later multi-rate
+        resampling. ``None`` means the source already sits on the budget grid.
+
+    Attributes
+    ----------
+    name, f, asd, inject, unit, sps
+        Validated copies of the constructor arguments.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        f: ArrayLike,
+        asd: ArrayLike,
+        inject: str,
+        unit: UnitLike = None,
+        sps: Optional[float] = None,
+    ) -> None:
+        self.name = _validate_name(name, "name")
+        self.f = _validate_frequency(f)
+        self.asd = _validate_asd(asd, self.f)
+        self.inject = _validate_name(inject, "inject")
+        self.unit = as_dimension(unit)
+        if sps is None:
+            self.sps = None
+        else:
+            if not isinstance(sps, (int, float)) or isinstance(sps, bool) or sps <= 0:
+                raise ValueError(f"sps must be a positive number, got {sps!r}")
+            self.sps = float(sps)
+
+    def __repr__(self) -> str:
+        unit = self.unit.unit_string() or "dimensionless"
+        return (
+            f"NoiseSource({self.name!r}, inject={self.inject!r}, "
+            f"unit={unit!r}, n={self.f.size})"
+        )
