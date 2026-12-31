@@ -16,7 +16,7 @@ Keep each source on its own injection node, carry units through the path, and re
 
 In: `NoiseSource`, `NoiseBudget`, `RmsContribution`, and `RmsTable` in `loopkit/budget.py`.
 
-Out: resampling onto a second frequency grid, and `NPROLaserLock`. Those stay on later work. Each source already stores an optional `sps` so a later multi-rate path can resample without changing the constructor. Arithmetic rounding noise is a white `NoiseSource`; coefficient quantization of SOS taps stays on the filters page.
+Out: resampling onto a second frequency grid, and `NPROLaserLock`. Those stay on later work. Each source already stores an optional `sps` so a later change can resample without changing the constructor. Arithmetic rounding noise is a white `NoiseSource`; coefficient quantization of SOS taps stays on the filters page.
 
 ## Behavior and conventions
 
@@ -51,9 +51,9 @@ total = budget.total_asd()
 
 `add(source)` requires a `NoiseSource` whose `inject` node exists on the loop, whose frequency grid matches the budget grid, and whose name is not already present. Any of those failures raises `ValueError`.
 
-The path from `inject` to `observe` is the same segment `LOOP.noise_propagation_asd` uses: start at the injection node and stop before the observation node. `output="closed"` multiplies by `E`, except when the two nodes are the same, which uses `H`. `output="open"` uses the open path only. `observe=None` leaves the stop node unset, so a closed budget applies `E`.
+The path from `inject` to `observe` is the same segment `LOOP.noise_propagation_asd` uses: start at the injection node and stop before the observation node. Each component on that path is evaluated with its own `TF(f)`, which uses that component's sample rate. A `RateTransition` on a `MultiRateLaserLock` is another factor in the product. `G`, `H`, and `E` are the same product over the whole chain. `output="closed"` multiplies by `E`, except when the two nodes are the same, which uses `H`. `output="open"` uses the open path only. `observe=None` leaves the stop node unset, so a closed budget applies `E`.
 
-`contributions()` returns a dict of source name to the ASD at the observation point. The observation unit is the path unit times the source unit. If two sources land on different units, `contributions()` and `total_asd()` raise `ValueError`. `budget.unit` is that common unit. `contribution_units()` returns the unit of each source.
+`contributions()` returns a dict of source name to the ASD at the observation point. The observation unit is the product of the component units on the path, times the source unit. If two sources land on different units, `contributions()` and `total_asd()` raise `ValueError`. `budget.unit` is that common unit. `contribution_units()` returns the unit of each source.
 
 `total_asd()` is the quadrature sum
 
@@ -63,7 +63,7 @@ sqrt(sum_i contrib_i**2)
 
 on the budget grid. One source returns that source's contribution. An empty budget raises `ValueError`.
 
-A single closed-loop source matches `LOOP.noise_propagation_asd` for the same `_from` and `_to`.
+A single closed-loop source matches `LOOP.noise_propagation_asd` for the same `_from` and `_to`. On `MultiRateLaserLock`, each contribution matches the magnitude of that lock's multi-rate path from the injection node to the observation node.
 
 ```python
 ax = budget.plot()
@@ -118,4 +118,5 @@ print(budget.rms_table(pass_band=(0.5, 5.0)).rows)
 ## Key files
 
 - `loopkit/budget.py`
+- `loopkit/loops/laserlock.py`
 - `tests/test_budget.py`
