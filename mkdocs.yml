@@ -23,8 +23,12 @@ nav:
   - Migration: migration.md
   - Deprecations: deprecations.md
   - Tutorials:
+      - Overview: tutorials/index.md
       - Measured response: tutorials/measured-response.md
       - Laser-lock noise budget: tutorials/laser-lock-budget.md
+      - PLL demo: tutorials/pll-demo.md
+      - Laser lock: tutorials/laser-lock.md
+      - Rate transition: tutorials/rate-transition.md
   - Reference:
       - Overview: reference/index.md
       - Component: reference/component.md
