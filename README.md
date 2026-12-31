@@ -15,7 +15,7 @@ A Python library for modeling, analyzing, and simulating feedback control loops,
 
 - Modular design of control systems using Python classes and NumPy/Scipy tools
 - Construction of linear time-invariant (LTI) models from a string expression, a scalar gain, a python-control transfer function, or numerator and denominator coefficients
-- Frequency-domain and time-domain simulation of system behavior
+- Frequency-domain evaluation of open-loop, closed-loop, and error responses, and time-domain noise propagation through a loop segment
 - Visualization and analysis of loop stability, gain, noise propagation, and performance
 - Extensibility through subclassing `Component` and `LOOP`
 
@@ -25,11 +25,11 @@ The library is designed with scientific control systems in mind—especially app
 
 ## 🧩 Key Features
 
-- **Component-based modeling**: Each system block is a `Component` with defined transfer functions, inputs, and outputs.
+- **Component-based modeling**: Each system block is a `Component` with a discrete transfer function.
 - **Ordered chain**: A `LOOP` multiplies its components in insertion order. With unity feedback, the closed-loop gain is `G / (1 + G)`.
-- **Simulation support**: Built-in methods to simulate step responses, noise propagation, and open/closed-loop behavior.
-- **Plotting utilities**: Visualize Bode plots, noise budgets, signal flow graphs, and more.
-- **Extensible**: Easily define custom blocks, auto-generate loop structures, and integrate with hardware configurations.
+- **Simulation support**: Built-in methods for noise propagation and open/closed-loop frequency response. Parameter sweeps report unity-gain frequency and phase margin.
+- **Plotting utilities**: Visualize Bode plots, Nyquist plots, magnitude plots, block diagrams, and parameter-sweep results.
+- **Extensible**: Define custom blocks by subclassing `Component`, or start from the ready-made loops in `loopkit.loops`.
 
 ---
 
@@ -70,11 +70,11 @@ sps = 80e6  # Loop update frequency in Hz
 frfr = np.logspace(np.log10(1e0), np.log10(40e6), int(1e5))[:-1]  # Frequency array (Hz)
 
 # Define Plant using Laplace-domain string (auto-discretized)
-w_n = 2 * np.pi * 1e6 # 10 kHz resonance
+w_n = 2 * np.pi * 1e6 # 1 MHz natural frequency
 zeta = 2.0 # damping ratio
 plant = Component("Plant", sps=sps, tf=f"{w_n**2} / (s**2 + {2*zeta*w_n}*s + {w_n**2})", domain='s')
 
-# Define Sensor using z-domain string (explicit difference equation)
+# Define Sensor using z-domain string
 sensor = Component("Sensor", sps=sps, tf="(0.391 + 0.391*z**-1) / (1 - 0.218*z**-1)", domain='z')
 
 # Compute the P-servo log2 gain from a dB value
