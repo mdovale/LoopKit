@@ -1,6 +1,6 @@
 # Deprecations
 
-LoopKit 1.1 warns about behaviors that 2.0 will change. Each warning is a `DeprecationWarning`. The 1.0 result stays the same until 2.0. Pass the explicit form to silence the warning.
+LoopKit 1.1 warned about behaviors that 2.0 changed. Each warning was a `DeprecationWarning`. Those 2.0 changes, with before-and-after snippets, are in the [migration guide](migration.md).
 
 ## Controller `gain_scale`
 
