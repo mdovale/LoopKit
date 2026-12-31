@@ -37,7 +37,19 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Union
+import copy
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Dict,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -109,6 +121,54 @@ class RmsTable:
             f"{'total':<{name_width}}  {self.total_rms:16.6e}  {total_share:8.4f}"
         )
         return "\n".join(lines)
+
+
+class AsdPercentiles(NamedTuple):
+    """Lower, median, and upper ASD arrays at the chosen percentiles."""
+
+    lower: NDArray[np.floating]
+    median: NDArray[np.floating]
+    upper: NDArray[np.floating]
+
+
+class UncertaintyBands:
+    """Percentile bands for each source contribution and for the total ASD.
+
+    ``contributions`` maps each source name to an ``AsdPercentiles`` record.
+    ``total`` is the same record for the quadrature total. ``percentiles``
+    is ``(low, median, high)``. ``n_samples`` is the ensemble size.
+    """
+
+    def __init__(
+        self,
+        contributions: Mapping[str, AsdPercentiles],
+        total: AsdPercentiles,
+        percentiles: tuple[float, float, float],
+        n_samples: int,
+    ) -> None:
+        self.contributions = {
+            name: AsdPercentiles(
+                lower=np.array(band.lower, dtype=float, copy=True),
+                median=np.array(band.median, dtype=float, copy=True),
+                upper=np.array(band.upper, dtype=float, copy=True),
+            )
+            for name, band in contributions.items()
+        }
+        self.total = AsdPercentiles(
+            lower=np.array(total.lower, dtype=float, copy=True),
+            median=np.array(total.median, dtype=float, copy=True),
+            upper=np.array(total.upper, dtype=float, copy=True),
+        )
+        self.percentiles = percentiles
+        self.n_samples = int(n_samples)
+
+    def __repr__(self) -> str:
+        low, mid, high = self.percentiles
+        return (
+            f"UncertaintyBands(n_sources={len(self.contributions)}, "
+            f"n_samples={self.n_samples}, "
+            f"percentiles=({low:g}, {mid:g}, {high:g}))"
+        )
 
 
 def as_dimension(unit: UnitLike) -> Dimension:
@@ -188,6 +248,63 @@ def _validate_name(name: str, field: str) -> str:
     if not isinstance(name, str) or not name.strip():
         raise ValueError(f"{field} must be a non-empty string, got {name!r}")
     return name.strip()
+
+
+def _validate_percentiles(
+    percentiles: Sequence[float],
+) -> tuple[float, float, float]:
+    try:
+        values = tuple(float(value) for value in percentiles)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "percentiles must be three numbers (low, median, high)"
+        ) from exc
+    if len(values) != 3:
+        raise ValueError(
+            "percentiles must be three numbers (low, median, high), "
+            f"got {len(values)}"
+        )
+    low, mid, high = values
+    if not all(np.isfinite(values)):
+        raise ValueError("percentiles must be finite")
+    if not (0.0 <= low < mid < high <= 100.0):
+        raise ValueError(
+            "percentiles must satisfy 0 <= low < median < high <= 100, "
+            f"got {values}"
+        )
+    return low, mid, high
+
+
+def _percentile_band(
+    samples: NDArray[np.floating],
+    percentiles: tuple[float, float, float],
+) -> AsdPercentiles:
+    stacked = np.asarray(samples, dtype=float)
+    if stacked.ndim != 2 or stacked.shape[0] < 2:
+        raise ValueError("bands need at least two ensemble spectra")
+    lower, median, upper = np.percentile(stacked, percentiles, axis=0)
+    return AsdPercentiles(
+        lower=np.asarray(lower, dtype=float),
+        median=np.asarray(median, dtype=float),
+        upper=np.asarray(upper, dtype=float),
+    )
+
+
+def _clone_loop(loop: Any) -> Any:
+    cloned = copy.deepcopy(loop)
+    components = getattr(cloned, "components_dict", None)
+    if isinstance(components, dict):
+        for component in components.values():
+            component._loop = cloned
+    update = getattr(cloned, "update", None)
+    if callable(update):
+        update()
+    return cloned
+
+
+def _require_ensemble_size(n_samples: int, kind: str) -> None:
+    if n_samples < 2:
+        raise ValueError(f"{kind} needs at least two samples, got {n_samples}")
 
 
 class NoiseSource:
@@ -355,6 +472,8 @@ class NoiseBudget:
     cross a rate transition. Every source grid must still match ``f``.
     ``plot()`` draws each contribution and the total. ``rms_table()``
     integrates those spectra with ``integral_rms``.
+    ``bands_from_responses()`` returns percentile bands of those spectra
+    from repeated measured responses of one FRD block.
     """
 
     def __init__(
@@ -408,6 +527,7 @@ class NoiseBudget:
         figsize: tuple[float, float] = (5.0, 4.0),
         title: Optional[str] = None,
         legend: bool = True,
+        bands: Optional[UncertaintyBands] = None,
     ) -> Axes:
         """Plot each source contribution and the quadrature total.
 
@@ -426,6 +546,9 @@ class NoiseBudget:
             Axes title. ``None`` names the observation node.
         legend : bool, optional
             Draw a legend. Default is True.
+        bands : UncertaintyBands, optional
+            Percentile bands to shade under each contribution and the total.
+            ``None`` draws the nominal lines only.
 
         Returns
         -------
@@ -438,6 +561,8 @@ class NoiseBudget:
 
         contrib = self.contributions()
         total = self.total_asd()
+        if bands is not None:
+            self._require_plot_bands(bands, contrib)
         unit_text = self.unit.unit_string()
         asd_unit = f"{unit_text}/sqrt(Hz)" if unit_text else "1/sqrt(Hz)"
 
@@ -445,8 +570,27 @@ class NoiseBudget:
             if ax is None:
                 _fig, ax = plt.subplots(figsize=figsize)
             for name, asd in contrib.items():
-                ax.loglog(self.f, asd, label=name)
-            ax.loglog(self.f, total, label="total")
+                (line,) = ax.loglog(self.f, asd, label=name)
+                if bands is not None:
+                    band = bands.contributions[name]
+                    ax.fill_between(
+                        self.f,
+                        band.lower,
+                        band.upper,
+                        color=line.get_color(),
+                        alpha=0.25,
+                        linewidth=0,
+                    )
+            (total_line,) = ax.loglog(self.f, total, label="total")
+            if bands is not None:
+                ax.fill_between(
+                    self.f,
+                    bands.total.lower,
+                    bands.total.upper,
+                    color=total_line.get_color(),
+                    alpha=0.25,
+                    linewidth=0,
+                )
             ax.set_xlabel("Frequency (Hz)")
             ax.set_ylabel(f"ASD ({asd_unit})")
             if title is None:
@@ -493,6 +637,91 @@ class NoiseBudget:
             unit=self.unit,
             pass_band=stored_band,
         )
+
+    def bands_from_responses(
+        self,
+        component: str,
+        responses: Sequence[ArrayLike],
+        *,
+        f: Optional[ArrayLike] = None,
+        percentiles: Sequence[float] = (16.0, 50.0, 84.0),
+    ) -> UncertaintyBands:
+        """Return percentile bands from repeated measured responses.
+
+        ``component`` names an ``FRDComponent`` on the budget loop.
+        ``responses`` is a sequence of complex response arrays for that
+        block. Each array is evaluated on ``f`` when that grid is given,
+        otherwise on the component's stored sample frequencies. The loop
+        on this budget is not modified.
+
+        At each frequency the lower, median, and upper values are the
+        requested percentiles of the ensemble of propagated ASDs. The
+        total band is the same percentile of the ensemble of quadrature
+        totals.
+
+        Parameters
+        ----------
+        component : str
+            Name of the FRD block whose response is replaced.
+        responses : sequence of array_like
+            Repeated complex responses. At least two arrays are required.
+        f : array_like, optional
+            Sample frequencies of ``responses``. ``None`` uses the FRD
+            sample grid already stored on ``component``.
+        percentiles : sequence of float, optional
+            ``(low, median, high)`` in percent. Default is
+            ``(16, 50, 84)``.
+
+        Returns
+        -------
+        UncertaintyBands
+            Bands for each source and for the total.
+        """
+        from loopkit.components.frd import FRDComponent, validate_frd_arrays
+
+        if not self.sources:
+            raise ValueError("noise budget has no sources")
+        chosen = _validate_percentiles(percentiles)
+        name = _require_node(self.loop, component, "component")
+        block = self.loop.components_dict[name]
+        if not isinstance(block, FRDComponent):
+            raise ValueError(
+                f"component {name!r} must be an FRDComponent, "
+                f"got {type(block).__name__}"
+            )
+        try:
+            n_responses = len(responses)
+        except TypeError as exc:
+            raise ValueError("responses must be a sequence of arrays") from exc
+        _require_ensemble_size(n_responses, "responses")
+        sample_f = block.f if f is None else f
+
+        contrib_samples: Dict[str, List[NDArray[np.floating]]] = {
+            source.name: [] for source in self.sources
+        }
+        total_samples: List[NDArray[np.floating]] = []
+        for response in responses:
+            freq, values = validate_frd_arrays(sample_f, response)
+            trial = _clone_loop(self.loop)
+            current = trial.components_dict[name]
+            replacement = FRDComponent(
+                current.name,
+                current.sps,
+                f=freq,
+                response=values,
+                unit=current.unit,
+                interp=current.interp,
+                extrapolate=current.extrapolate,
+                power=current.power,
+            )
+            trial.replace_component(name, replacement, loop_update=True)
+            replacement._loop = trial
+            contrib, total = self._spectra_on_loop(trial)
+            for source_name, asd in contrib.items():
+                contrib_samples[source_name].append(asd)
+            total_samples.append(total)
+
+        return self._bands_from_samples(contrib_samples, total_samples, chosen)
 
     def contributions(self) -> Dict[str, NDArray[np.floating]]:
         """Return each source ASD after propagation to the observation point.
@@ -574,6 +803,69 @@ class NoiseBudget:
                     "mismatched units at the observation point: "
                     f"{name!r} is {unit.unit_string() or 'dimensionless'!r}, "
                     f"expected {reference.unit_string() or 'dimensionless'!r}"
+                )
+
+    def _spectra_on_loop(
+        self, loop: Any
+    ) -> Tuple[Dict[str, NDArray[np.floating]], NDArray[np.floating]]:
+        trial = NoiseBudget(
+            loop, f=self.f, observe=self.observe, output=self.output
+        )
+        for source in self.sources:
+            trial.add(source)
+        return trial.contributions(), trial.total_asd()
+
+    def _bands_from_samples(
+        self,
+        contrib_samples: Mapping[str, Sequence[NDArray[np.floating]]],
+        total_samples: Sequence[NDArray[np.floating]],
+        percentiles: tuple[float, float, float],
+    ) -> UncertaintyBands:
+        contributions = {
+            name: _percentile_band(np.vstack(samples), percentiles)
+            for name, samples in contrib_samples.items()
+        }
+        total = _percentile_band(np.vstack(list(total_samples)), percentiles)
+        n_samples = len(total_samples)
+        return UncertaintyBands(contributions, total, percentiles, n_samples)
+
+    def _require_plot_bands(
+        self,
+        bands: UncertaintyBands,
+        contrib: Mapping[str, NDArray[np.floating]],
+    ) -> None:
+        if not isinstance(bands, UncertaintyBands):
+            raise ValueError(
+                "bands must be an UncertaintyBands, "
+                f"got {type(bands).__name__}"
+            )
+        missing = [name for name in contrib if name not in bands.contributions]
+        if missing:
+            raise ValueError(
+                "bands are missing contributions for "
+                + ", ".join(repr(name) for name in missing)
+            )
+        for name, asd in contrib.items():
+            band = bands.contributions[name]
+            for field, values in (
+                ("lower", band.lower),
+                ("median", band.median),
+                ("upper", band.upper),
+            ):
+                if np.shape(values) != asd.shape:
+                    raise ValueError(
+                        f"bands.{name} {field} shape {np.shape(values)} "
+                        f"does not match the budget grid {asd.shape}"
+                    )
+        for field, values in (
+            ("lower", bands.total.lower),
+            ("median", bands.total.median),
+            ("upper", bands.total.upper),
+        ):
+            if np.shape(values) != self.f.shape:
+                raise ValueError(
+                    f"bands.total {field} shape {np.shape(values)} "
+                    f"does not match the budget grid {self.f.shape}"
                 )
 
     def _ensure_loop_ready(self) -> None:
