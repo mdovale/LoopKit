@@ -472,8 +472,8 @@ class NoiseBudget:
     cross a rate transition. Every source grid must still match ``f``.
     ``plot()`` draws each contribution and the total. ``rms_table()``
     integrates those spectra with ``integral_rms``.
-    ``bands_from_responses()`` returns percentile bands of those spectra
-    from repeated measured responses of one FRD block.
+    ``bands_from_responses()`` and ``bands_from_sweep()`` return percentile
+    bands of those spectra.
     """
 
     def __init__(
@@ -716,6 +716,76 @@ class NoiseBudget:
             )
             trial.replace_component(name, replacement, loop_update=True)
             replacement._loop = trial
+            contrib, total = self._spectra_on_loop(trial)
+            for source_name, asd in contrib.items():
+                contrib_samples[source_name].append(asd)
+            total_samples.append(total)
+
+        return self._bands_from_samples(contrib_samples, total_samples, chosen)
+
+    def bands_from_sweep(
+        self,
+        prop_name: str,
+        values: Sequence,
+        *,
+        percentiles: Sequence[float] = (16.0, 50.0, 84.0),
+    ) -> UncertaintyBands:
+        """Return percentile bands from a one-dimensional parameter sweep.
+
+        The sweep is ``parameter_sweep_1d`` on this budget's loop. Each
+        swept value is applied to a copy of that loop, the budget is
+        propagated again, and the lower, median, and upper ASDs are the
+        requested percentiles of that ensemble. The original loop is not
+        modified.
+
+        ``prop_name`` must already exist on the loop, which
+        ``register_component_properties()`` provides for names such as
+        ``Gain_gain``. The sweep uses the positive frequencies of the
+        budget grid.
+
+        Parameters
+        ----------
+        prop_name : str
+            Loop property to sweep.
+        values : sequence
+            Values assigned to ``prop_name``. At least two values are
+            required.
+        percentiles : sequence of float, optional
+            ``(low, median, high)`` in percent. Default is
+            ``(16, 50, 84)``.
+
+        Returns
+        -------
+        UncertaintyBands
+            Bands for each source and for the total.
+        """
+        from loopkit.simulation import parameter_sweep_1d
+
+        if not self.sources:
+            raise ValueError("noise budget has no sources")
+        chosen = _validate_percentiles(percentiles)
+        try:
+            n_values = len(values)
+        except TypeError as exc:
+            raise ValueError("values must be a sequence") from exc
+        _require_ensemble_size(n_values, "values")
+        sweep_f = self.f[self.f > 0.0]
+        if sweep_f.size == 0:
+            raise ValueError(
+                "bands_from_sweep needs at least one positive frequency"
+            )
+        sweep = parameter_sweep_1d(self.loop, prop_name, values, sweep_f)
+
+        contrib_samples: Dict[str, List[NDArray[np.floating]]] = {
+            source.name: [] for source in self.sources
+        }
+        total_samples: List[NDArray[np.floating]] = []
+        for value in sweep["parameter_values"]:
+            trial = _clone_loop(self.loop)
+            setattr(trial, prop_name, value.item() if hasattr(value, "item") else value)
+            update = getattr(trial, "update", None)
+            if callable(update):
+                update()
             contrib, total = self._spectra_on_loop(trial)
             for source_name, asd in contrib.items():
                 contrib_samples[source_name].append(asd)
