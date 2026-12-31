@@ -15,6 +15,8 @@ PUBLIC_EXPORTS = [
     "loops",
     "components",
     "Dimension",
+    "NoiseBudget",
+    "NoiseSource",
     "PLL",
     "LaserLock",
     "MultiRateLaserLock",
@@ -91,6 +93,14 @@ def test_public_all_lists_and_resolves_exports():
             from loopkit.dimension import Dimension
 
             assert exported is Dimension
+        elif name == "NoiseBudget":
+            from loopkit.budget import NoiseBudget
+
+            assert exported is NoiseBudget
+        elif name == "NoiseSource":
+            from loopkit.budget import NoiseSource
+
+            assert exported is NoiseSource
         else:
             raise AssertionError(f"unexpected public export {name!r}")
 
@@ -144,6 +154,7 @@ heavy = [
         "loopkit.components",
         "loopkit.loop",
         "loopkit.loops",
+        "loopkit.budget",
         "loopkit.plots",
     )
     if name in sys.modules
@@ -154,6 +165,10 @@ if not hasattr(loopkit, "Component"):
     raise SystemExit("Component is not exported")
 if not hasattr(loopkit, "LOOP"):
     raise SystemExit("LOOP is not exported")
+if not hasattr(loopkit, "NoiseBudget"):
+    raise SystemExit("NoiseBudget is not exported")
+if not hasattr(loopkit, "NoiseSource"):
+    raise SystemExit("NoiseSource is not exported")
 if not hasattr(loopkit, "loops"):
     raise SystemExit("loops is not exported")
 if not hasattr(loopkit, "components"):

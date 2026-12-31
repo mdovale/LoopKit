@@ -37,6 +37,8 @@ if TYPE_CHECKING:
         iir_from_sos as iir_from_sos,
         set_opamp_parameters as set_opamp_parameters,
     )
+    from loopkit.budget import NoiseBudget as NoiseBudget
+    from loopkit.budget import NoiseSource as NoiseSource
     from loopkit.dimension import Dimension as Dimension
     from loopkit.loop import LOOP as LOOP
     from loopkit.loops import (
@@ -54,6 +56,8 @@ _OBJECT_EXPORTS: dict[str, tuple[str, str]] = {
     "Component": ("loopkit.component", "Component"),
     "LOOP": ("loopkit.loop", "LOOP"),
     "Dimension": ("loopkit.dimension", "Dimension"),
+    "NoiseBudget": ("loopkit.budget", "NoiseBudget"),
+    "NoiseSource": ("loopkit.budget", "NoiseSource"),
     "PLL": ("loopkit.loops", "PLL"),
     "LaserLock": ("loopkit.loops", "LaserLock"),
     "MultiRateLaserLock": ("loopkit.loops", "MultiRateLaserLock"),
@@ -107,6 +111,8 @@ __all__ = [
     "loops",
     "components",
     "Dimension",
+    "NoiseBudget",
+    "NoiseSource",
     "PLL",
     "LaserLock",
     "MultiRateLaserLock",
