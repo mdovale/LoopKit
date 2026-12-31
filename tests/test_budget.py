@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 from matplotlib.axes import Axes
 
-from loopkit.budget import NoiseBudget, NoiseSource
+from loopkit.budget import NoiseBudget, NoiseSource, UncertaintyBands
 from loopkit.component import Component
-from loopkit.components import IIRFilterComponent
+from loopkit.components import FRDComponent, IIRFilterComponent
 from loopkit.dimension import Dimension
 from loopkit.dsp import integral_rms
 from loopkit.loop import LOOP
@@ -682,3 +682,154 @@ def test_multirate_open_path_matches_component_product():
         rtol=1e-12,
         atol=0.0,
     )
+
+
+def _frd_loop(plant_response=None):
+    response = np.ones(F.shape, dtype=complex) if plant_response is None else plant_response
+    plant = FRDComponent("Plant", SPS, f=F, response=response)
+    sensor = Component("PD", SPS, nume=[2.0], deno=[1.0])
+    return LOOP(SPS, [plant, sensor], name="FrdBudgetLoop")
+
+
+def _frd_budget(plant_response=None):
+    budget = NoiseBudget(_frd_loop(plant_response), f=F, observe="PD", output="closed")
+    budget.add(
+        NoiseSource(
+            "laser frequency", F, np.full(F.shape, 3e-3), inject="Plant", unit="Hz"
+        )
+    )
+    budget.add(
+        NoiseSource("sensor noise", F, np.full(F.shape, 4e-3), inject="PD", unit="Hz")
+    )
+    return budget
+
+
+def _scaled_responses(nominal, scales):
+    return [float(scale) * np.asarray(nominal, dtype=complex) for scale in scales]
+
+
+def _band_width(band):
+    return float(np.mean(band.upper - band.lower))
+
+
+def test_bands_from_repeated_responses_return_percentiles_per_source_and_total():
+    """Repeated FRD responses yield lower, median, and upper ASD arrays."""
+    nominal = np.ones(F.shape, dtype=complex)
+    budget = _frd_budget(nominal)
+    scales = np.linspace(0.8, 1.2, 9)
+    bands = budget.bands_from_responses(
+        "Plant", _scaled_responses(nominal, scales)
+    )
+    assert isinstance(bands, UncertaintyBands)
+    assert bands.percentiles == (16.0, 50.0, 84.0)
+    assert bands.n_samples == 9
+    assert list(bands.contributions) == ["laser frequency", "sensor noise"]
+    for band in list(bands.contributions.values()) + [bands.total]:
+        assert band.lower.shape == F.shape
+        assert band.median.shape == F.shape
+        assert band.upper.shape == F.shape
+        assert np.all(band.lower <= band.median)
+        assert np.all(band.median <= band.upper)
+
+
+def test_response_bands_bracket_the_nominal_budget():
+    """Percentile bands from a spread around the stored FRD cover the nominal ASD."""
+    nominal = np.ones(F.shape, dtype=complex)
+    budget = _frd_budget(nominal)
+    scales = np.linspace(0.7, 1.3, 13)
+    bands = budget.bands_from_responses(
+        "Plant", _scaled_responses(nominal, scales)
+    )
+    contrib = budget.contributions()
+    total = budget.total_asd()
+    for name, asd in contrib.items():
+        band = bands.contributions[name]
+        assert np.all(band.lower <= asd + 1e-15)
+        assert np.all(asd <= band.upper + 1e-15)
+    assert np.all(bands.total.lower <= total + 1e-15)
+    assert np.all(total <= bands.total.upper + 1e-15)
+    np.testing.assert_array_equal(
+        budget.loop.components_dict["Plant"].response, nominal
+    )
+
+
+def test_response_bands_narrow_as_the_spread_shrinks():
+    """A tighter set of repeated responses produces a narrower total band."""
+    nominal = np.ones(F.shape, dtype=complex)
+    budget = _frd_budget(nominal)
+    wide = budget.bands_from_responses(
+        "Plant", _scaled_responses(nominal, np.linspace(0.5, 1.5, 11))
+    )
+    narrow = budget.bands_from_responses(
+        "Plant", _scaled_responses(nominal, np.linspace(0.9, 1.1, 11))
+    )
+    assert _band_width(narrow.total) < _band_width(wide.total)
+    for name in wide.contributions:
+        assert _band_width(narrow.contributions[name]) < _band_width(
+            wide.contributions[name]
+        )
+
+
+def test_identical_repeated_responses_collapse_to_the_nominal_budget():
+    """When every repeated response matches the stored FRD, the bands collapse."""
+    nominal = np.ones(F.shape, dtype=complex)
+    budget = _frd_budget(nominal)
+    bands = budget.bands_from_responses("Plant", [nominal, nominal, nominal])
+    contrib = budget.contributions()
+    for name, asd in contrib.items():
+        band = bands.contributions[name]
+        np.testing.assert_allclose(band.lower, asd)
+        np.testing.assert_allclose(band.median, asd)
+        np.testing.assert_allclose(band.upper, asd)
+    np.testing.assert_allclose(bands.total.lower, budget.total_asd())
+    np.testing.assert_allclose(bands.total.upper, budget.total_asd())
+
+
+def test_plot_shades_response_bands():
+    """plot(bands=...) shades each contribution and the total."""
+    nominal = np.ones(F.shape, dtype=complex)
+    budget = _frd_budget(nominal)
+    bands = budget.bands_from_responses(
+        "Plant", _scaled_responses(nominal, np.linspace(0.8, 1.2, 9))
+    )
+    ax = budget.plot(bands=bands)
+    try:
+        labels = [line.get_label() for line in ax.get_lines()]
+        assert labels == ["laser frequency", "sensor noise", "total"]
+        assert len(ax.collections) == 3
+        contrib = budget.contributions()
+        np.testing.assert_allclose(
+            ax.get_lines()[0].get_ydata(), contrib["laser frequency"]
+        )
+        np.testing.assert_allclose(ax.get_lines()[2].get_ydata(), budget.total_asd())
+    finally:
+        plt.close(ax.figure)
+
+
+def test_plot_without_bands_stays_unshaded():
+    """The default plot still draws lines only."""
+    ax = _two_source_budget().plot()
+    try:
+        assert len(ax.collections) == 0
+        assert len(ax.get_lines()) == 3
+    finally:
+        plt.close(ax.figure)
+
+
+def test_bands_from_responses_reject_short_or_invalid_ensembles():
+    """Too few responses, a non-FRD block, or bad percentiles raise ValueError."""
+    budget = _frd_budget()
+    nominal = np.ones(F.shape, dtype=complex)
+    with pytest.raises(ValueError, match="at least two"):
+        budget.bands_from_responses("Plant", [nominal])
+    with pytest.raises(ValueError, match="FRDComponent"):
+        budget.bands_from_responses("PD", [nominal, nominal])
+    with pytest.raises(ValueError, match="unknown component"):
+        budget.bands_from_responses("Missing", [nominal, nominal])
+    with pytest.raises(ValueError, match="percentiles must"):
+        budget.bands_from_responses(
+            "Plant", [nominal, nominal], percentiles=(84.0, 50.0, 16.0)
+        )
+    empty = NoiseBudget(_frd_loop(), f=F, observe="PD")
+    with pytest.raises(ValueError, match="no sources"):
+        empty.bands_from_responses("Plant", [nominal, nominal])
