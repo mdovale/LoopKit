@@ -41,6 +41,13 @@ addopts = "-v --tb=short"
 
 [tool.ruff]
 line-length = 88
+target-version = "py39"
+extend-exclude = ["notebooks", "site"]
+
+[tool.ruff.lint]
+# Keep the CI check on pyflakes and syntax errors. The tree is not fully
+# formatted yet, and a broader rule set would rewrite most files.
+select = ["E4", "E7", "E9", "F"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["loopkit"]
