@@ -558,6 +558,69 @@ def _multirate_lock(**kwargs):
     return MultiRateLaserLock(**params)
 
 
+def _series_tf(components, f):
+    tf = np.ones(np.shape(f), dtype=complex)
+    for component in components:
+        tf *= np.asarray(component.TF(f=f))
+    return tf
+
+
+def _path_components(loop, inject, observe):
+    keys = list(loop.components_dict)
+    if observe is None:
+        return []
+    start = keys.index(inject)
+    if inject == observe:
+        names = keys[start:] + keys[:start]
+    else:
+        stop = keys.index(observe)
+        if start < stop:
+            names = keys[start:stop]
+        else:
+            names = keys[start:] + keys[:stop]
+    return [loop.components_dict[name] for name in names]
+
+
+def _independent_closed_tf(loop, f, inject, observe):
+    """Closed path TF from each component response, without NoiseBudget."""
+    loop_tf = _series_tf(loop.components_dict.values(), f)
+    path_tf = _series_tf(_path_components(loop, inject, observe), f)
+    return path_tf / (1.0 + loop_tf)
+
+
+def _independent_path_unit(loop, inject, observe, closed):
+    if closed and observe is not None and inject == observe:
+        return loop.Hc.unit
+    unit = Dimension(dimensionless=True)
+    for component in _path_components(loop, inject, observe):
+        unit = unit * component.unit
+    if closed:
+        unit = unit * loop.Ec.unit
+    return unit
+
+
+def test_multirate_budget_matches_independent_path_for_each_source():
+    """Each MultiRateLaserLock source matches a per-component path product."""
+    lock = _multirate_lock(sps_adc=SPS_ADC, vco_sps=SPS_ADC)
+    source_unit = Dimension(["Hz"])
+    for name in lock.components_dict:
+        budget = NoiseBudget(lock, f=F_LOCK, observe="PD", output="closed")
+        budget.add(NoiseSource(name, F_LOCK, ASD_LOCK, inject=name, unit="Hz"))
+        contrib = budget.contributions()[name]
+        expected_tf = _independent_closed_tf(lock, F_LOCK, name, "PD")
+        np.testing.assert_allclose(
+            contrib, np.abs(expected_tf) * ASD_LOCK, rtol=1e-12, atol=0.0
+        )
+        loop_tf = lock.point_to_point_tf(
+            F_LOCK, _from=name, _to="PD", closed=True
+        )
+        np.testing.assert_allclose(
+            contrib, np.abs(loop_tf) * ASD_LOCK, rtol=1e-12, atol=0.0
+        )
+        expected_unit = _independent_path_unit(lock, name, "PD", closed=True)
+        assert budget.unit == expected_unit * source_unit
+
+
 def test_multirate_budget_uses_the_adc_rate_on_the_iir():
     """The ADC-side IIR is evaluated at sps_adc, not at the loop rate."""
     lock = _multirate_lock(sps_adc=SPS_ADC)
@@ -591,3 +654,31 @@ def test_multirate_budget_uses_the_adc_rate_on_the_iir():
         atol=0.0,
     )
 
+
+def test_single_rate_laser_lock_budget_matches_loop_propagation():
+    """A single-rate MultiRateLaserLock still matches LOOP noise propagation."""
+    lock = _multirate_lock()
+    assert not lock.multirate
+    expected, expected_unit, _bode, _rms = lock.noise_propagation_asd(
+        F_LOCK, ASD_LOCK, unit=Dimension(["Hz"]), _from="Laser", _to="PD"
+    )
+    budget = NoiseBudget(lock, f=F_LOCK, observe="PD", output="closed")
+    budget.add(NoiseSource("laser", F_LOCK, ASD_LOCK, inject="Laser", unit="Hz"))
+    np.testing.assert_allclose(
+        budget.contributions()["laser"], expected, rtol=1e-12, atol=0.0
+    )
+    assert budget.unit == expected_unit
+
+
+def test_multirate_open_path_matches_component_product():
+    """An open path across the VCO rate change matches the component product."""
+    lock = _multirate_lock(vco_sps=SPS_ADC, off=["Laser"])
+    budget = NoiseBudget(lock, f=F_LOCK, observe="PD", output="open")
+    budget.add(NoiseSource("vco", F_LOCK, ASD_LOCK, inject="PA"))
+    expected = _series_tf(_path_components(lock, "PA", "PD"), F_LOCK)
+    np.testing.assert_allclose(
+        budget.contributions()["vco"],
+        np.abs(expected) * ASD_LOCK,
+        rtol=1e-12,
+        atol=0.0,
+    )
