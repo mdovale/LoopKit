@@ -115,18 +115,87 @@ def validate_frd_arrays(
     return f_hz, h
 
 
+def _validate_interp(interp: Optional[str]) -> Optional[str]:
+    """Return the interpolation mode, or None when lookup is sample-only."""
+    if interp is None or interp is False:
+        return None
+    if interp == "log":
+        return "log"
+    raise ValueError(f"interp must be 'log' or None, got {interp!r}")
+
+
+def _frequency_preview(values: NDArray[np.floating[Any]]) -> str:
+    """Format a short list of frequencies for an error message."""
+    preview = ", ".join(f"{value:.6g}" for value in values[:5])
+    extra = "" if values.size <= 5 else f", and {values.size - 5} more"
+    return f"{preview} Hz{extra}"
+
+
+def _match_sample_indices(
+    sample_f: NDArray[np.floating[Any]],
+    query: NDArray[np.floating[Any]],
+) -> Tuple[NDArray[np.intp], NDArray[np.bool_]]:
+    """Return sample indexes and a mask of exact frequency matches."""
+    index = np.searchsorted(sample_f, query)
+    in_range = index < sample_f.size
+    matched = np.zeros(query.shape, dtype=bool)
+    matched[in_range] = sample_f[index[in_range]] == query[in_range]
+    return index, matched
+
+
+def interpolate_frd_log(
+    f_samples: NDArray[np.floating[Any]],
+    response: NDArray[np.complexfloating[Any, Any]],
+    f_query: NDArray[np.floating[Any]],
+) -> NDArray[np.complexfloating[Any, Any]]:
+    """
+    Interpolate magnitude and unwrapped phase on a log-frequency grid.
+
+    Parameters
+    ----------
+    f_samples : ndarray
+        Strictly increasing sample frequencies in hertz.
+    response : ndarray
+        Complex response at `f_samples`.
+    f_query : ndarray
+        Query frequencies inside the closed sample band.
+
+    Returns
+    -------
+    ndarray
+        Complex interpolated response at `f_query`.
+    """
+    if f_samples.size < 2:
+        raise ValueError("log interpolation needs at least two sample frequencies")
+
+    log_samples = np.log(f_samples)
+    log_query = np.log(f_query)
+    magnitude = np.abs(response)
+    phase = np.unwrap(np.angle(response))
+    if np.all(magnitude > 0.0):
+        log_mag = np.interp(log_query, log_samples, np.log(magnitude))
+        mag_query = np.exp(log_mag)
+    else:
+        mag_query = np.interp(log_query, log_samples, magnitude)
+    phase_query = np.interp(log_query, log_samples, phase)
+    return mag_query * np.exp(1j * phase_query)
+
+
 def evaluate_frd(
     f: ArrayLike,
     component: FRDComponent,
 ) -> NDArray[np.complexfloating[Any, Any]]:
     """
-    Return the stored FRD response at sample frequencies.
+    Return the FRD response at the requested frequencies.
+
+    Exact sample frequencies return the stored complex values. Other
+    frequencies inside the measured band are interpolated when
+    `component.interp` is `"log"`.
 
     Parameters
     ----------
     f : array_like
-        Query frequencies in hertz. Every value must equal a sample in
-        `component.f`.
+        Query frequencies in hertz.
     component : FRDComponent
         Component that holds the measured samples.
 
@@ -138,7 +207,8 @@ def evaluate_frd(
     Raises
     ------
     ValueError
-        If any query frequency is not one of the stored samples.
+        If a query frequency is not a sample and interpolation is off, or
+        if a query lies outside the measured band.
     """
     try:
         query = np.asarray(f, dtype=float)
@@ -152,23 +222,41 @@ def evaluate_frd(
     if not np.all(np.isfinite(flat)):
         raise ValueError("f must contain only finite values")
 
-    index = np.searchsorted(component.f, flat)
-    in_range = index < component.f.size
-    matched = np.zeros(flat.shape, dtype=bool)
-    matched[in_range] = component.f[index[in_range]] == flat[in_range]
-    if not np.all(matched):
-        missing = flat[~matched]
-        preview = ", ".join(f"{value:.6g}" for value in missing[:5])
-        extra = "" if missing.size <= 5 else f", and {missing.size - 5} more"
-        raise ValueError(
-            f"FRDComponent {component.name!r} is defined only at its sample "
-            f"frequencies. {missing.size} requested frequency(ies) are not "
-            f"samples, including {preview} Hz{extra}. Interpolation and "
-            "extrapolation are not implemented; pass frequencies that appear "
-            "in `f`."
+    index, matched = _match_sample_indices(component.f, flat)
+    values = np.empty(flat.shape, dtype=complex)
+    if np.any(matched):
+        values[matched] = component.response[index[matched]]
+
+    missing = ~matched
+    if np.any(missing):
+        unmatched = flat[missing]
+        if component.interp != "log":
+            raise ValueError(
+                f"FRDComponent {component.name!r} is defined only at its sample "
+                f"frequencies. {unmatched.size} requested frequency(ies) are not "
+                f"samples, including {_frequency_preview(unmatched)}. "
+                "Pass interp='log' to interpolate between samples, or pass "
+                "frequencies that appear in `f`."
+            )
+        if not np.all(unmatched > 0.0):
+            raise ValueError("f must contain only positive frequencies")
+
+        f_min = float(component.f[0])
+        f_max = float(component.f[-1])
+        inside = (unmatched >= f_min) & (unmatched <= f_max)
+        outside = ~inside
+        if np.any(outside):
+            raise ValueError(
+                f"FRDComponent {component.name!r} is measured from {f_min:.6g} Hz "
+                f"to {f_max:.6g} Hz. {int(np.count_nonzero(outside))} requested "
+                f"frequency(ies) lie outside that band, including "
+                f"{_frequency_preview(unmatched[outside])}. Frequencies outside "
+                "the measured band are not defined."
+            )
+        values[missing] = interpolate_frd_log(
+            component.f, component.response, unmatched
         )
 
-    values = component.response[index]
     if scalar:
         return values[0]
     return values.reshape(query.shape)
@@ -191,6 +279,10 @@ class FRDComponent(Component):
         Complex response at each frequency in `f`.
     unit : Dimension, optional
         Unit of the component. Defaults to dimensionless.
+    interp : {"log"} or None, optional
+        Interpolation mode. `"log"` (the default) interpolates magnitude
+        and unwrapped phase against log frequency. `None` keeps sample-only
+        lookup.
 
     Attributes
     ----------
@@ -198,6 +290,8 @@ class FRDComponent(Component):
         Sample frequencies in hertz.
     response : ndarray
         Complex response at `f`.
+    interp : {"log"} or None
+        Interpolation mode used by `TF`.
     TE : None
         An FRD has no rational python-control transfer function.
     """
@@ -209,6 +303,7 @@ class FRDComponent(Component):
         f: ArrayLike,
         response: ArrayLike,
         unit: Optional[Dimension] = None,
+        interp: Optional[str] = "log",
     ) -> None:
         name_s = _validate_str_non_empty("name", name)
         sps_f = _validate_positive("sps", sps)
@@ -218,12 +313,14 @@ class FRDComponent(Component):
             raise TypeError(f"unit must be a Dimension, got {type(unit).__name__}")
 
         f_hz, h = validate_frd_arrays(f, response)
+        interp_s = _validate_interp(interp)
 
         self.name = name_s
         self.sps = sps_f
         self.unit = unit
         self.f = f_hz
         self.response = h
+        self.interp = interp_s
         self.nume = None
         self.deno = None
         self.TE = None
@@ -237,7 +334,7 @@ class FRDComponent(Component):
         self.update()
 
     def update(self) -> None:
-        """Refresh the sample-lookup callable. An FRD has no rational `TE`."""
+        """Refresh the evaluation callable. An FRD has no rational `TE`."""
         self.nume = None
         self.deno = None
         self.TE = None
@@ -255,6 +352,7 @@ class FRDComponent(Component):
             f=self.f,
             response=self.response,
             unit=self.unit,
+            interp=self.interp,
         )
         if getattr(self, "_loop", None) is not None:
             new_obj._loop = self._loop
