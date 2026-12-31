@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: If you use LoopKit, please cite it using the metadata in this file.
+title: LoopKit
+abstract: >-
+  LoopKit turns measured and modeled block responses into a closed-loop
+  noise budget for digital and mixed-rate metrology loops.
+type: software
+authors:
+  - family-names: Dovale
+    given-names: Miguel
+    email: mikedovale@pm.me
+repository-code: https://github.com/mdovale/LoopKit
+url: https://github.com/mdovale/LoopKit
+license: BSD-3-Clause
+version: 2.0.0
+keywords:
+  - control systems
+  - noise budget
+  - laser locking
+  - frequency response
+  - phase-locked loop
+preferred-citation:
+  # Placeholder: cite the software until a journal article is published.
+  type: software
+  title: LoopKit
+  authors:
+    - family-names: Dovale
+      given-names: Miguel
+      email: mikedovale@pm.me
+  version: 2.0.0
+  repository-code: https://github.com/mdovale/LoopKit
+  url: https://github.com/mdovale/LoopKit
+  license: BSD-3-Clause
+  year: 2026
+  abstract: >-
+    Placeholder preferred citation for the LoopKit software. Replace this
+    entry with the journal article metadata after publication.
