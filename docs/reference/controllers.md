@@ -24,12 +24,14 @@ Out: `gain_for_crossover_frequency`, which chooses the log2 exponents. That func
 
 ## Behavior and conventions
 
-`sps` must be positive. Non-numeric gains raise `TypeError`. `gain_scale` other than `"log2"` or `"linear"` raises `ValueError`.
+`sps` must be positive. Non-numeric gains raise `TypeError`. `gain_scale` other than `"log2"` or `"linear"` raises `ValueError`. Omitting `gain_scale` keeps the log2 interpretation and raises `DeprecationWarning`. See [Deprecations](../deprecations.md).
 
 ### PIControllerComponent
 
 ```python
 PIControllerComponent(name, sps, Kp, Ki, gain_scale="log2")
+
+Omitting `gain_scale` still uses `"log2"` and warns.
 ```
 
 The transfer function is `Kp_lin + Ki_lin / (1 - z**(-1))`. The unit is `cycle/(s*rad)`.
@@ -39,10 +41,10 @@ With `gain_scale="log2"` (the default), the constructor and the setters interpre
 ### DoubleIntegratorComponent
 
 ```python
-DoubleIntegratorComponent(name, sps, Ki, Kii, extrapolate)
+DoubleIntegratorComponent(name, sps, Ki, Kii, extrapolate, gain_scale="log2")
 ```
 
-`Ki` and `Kii` are log2 exponents. There is no `gain_scale` argument. The response is
+`Ki` and `Kii` are log2 exponents unless `gain_scale="linear"`. Omitting `gain_scale` warns. The response is
 
 ```
 Ki_lin / (1 - z**(-1))  +  Kii_lin / (1 - z**(-1))**2
@@ -53,10 +55,10 @@ Ki_lin / (1 - z**(-1))  +  Kii_lin / (1 - z**(-1))**2
 ### PIIControllerComponent
 
 ```python
-PIIControllerComponent(name, sps, Kp, Ki, Kii, extrapolate=(False, 1e2))
+PIIControllerComponent(name, sps, Kp, Ki, Kii, extrapolate=(False, 1e2), gain_scale="log2")
 ```
 
-Log2 exponents for all three gains. The response is the PI sum plus `Kii_lin / (1 - z**(-1))**2`, with the same extrapolation rule on the double-integrator term. The unit is `cycle/(s*rad)`. Properties return linear gains.
+Log2 exponents for all three gains unless `gain_scale="linear"`. Omitting `gain_scale` warns. The response is the PI sum plus `Kii_lin / (1 - z**(-1))**2`, with the same extrapolation rule on the double-integrator term. The unit is `cycle/(s*rad)`. Properties return linear gains.
 
 ### MokuPIDController
 
