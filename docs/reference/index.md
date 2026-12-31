@@ -3,7 +3,7 @@
 These notes describe the behavior in `loopkit/` and the tests that lock it. The public classes are available from the package and from their submodules:
 
 ```python
-from loopkit import Component, LOOP
+from loopkit import Component, LOOP, NoiseBudget, NoiseSource
 from loopkit.components import PIControllerComponent
 from loopkit.loops import PLL, LaserLock, MultiRateLaserLock, MokuLaserLock, NPROLaserLock
 import loopkit.loopmath as lm
@@ -24,6 +24,7 @@ Give a caller one place to see what each public object computes, in which units,
 In:
 
 - `Component` and `LOOP`, and the frequency-domain product `G`, `H`, and `E`
+- `NoiseSource` and `NoiseBudget`
 - the blocks exported by `loopkit.components`
 - `PLL`, `LaserLock`, `MultiRateLaserLock`, `MokuLaserLock`, `NPROLaserLock`, `LaserLockPZT`, and `LaserLockTemp`
 - loop math, dimensions, DSP helpers, sweeps, and vector fitting
@@ -50,6 +51,7 @@ Open-loop `G` is the product of the components in insertion order. There is no s
 |------|------|--------|
 | Transfer-function block | [component.md](component.md) | `loopkit/component.py` |
 | Loop graph, Bode, noise | [loop.md](loop.md) | `loopkit/loop.py` |
+| Multi-source noise budget | [budget.md](budget.md) | `loopkit/budget.py` |
 | IIR low-pass and SOS filters | [filters.md](filters.md) | `loopkit/components/filters.py` |
 | PI, PII, Moku PID | [controllers.md](controllers.md) | `loopkit/components/controllers.py` |
 | Gain, bit shift, pipeline delay | [gains-and-delay.md](gains-and-delay.md) | `loopkit/components/gains.py`, `loopkit/components/delay.py` |

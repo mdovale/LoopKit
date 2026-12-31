@@ -71,6 +71,8 @@ Omitting `_from` starts at the first component. Passing `_from="PD"` still start
 
 `noise_propagation_t(tau, noise, unit=None, _from=None, _to=None, view=False)` runs `control.forced_response` on the closed path's `TE`. `tau` is time in seconds. The return is `(noise_prop, unit_prop)`. Omitting `_from` starts at the first component.
 
+Several independent sources on the same loop are collected by `NoiseBudget`. See [budget.md](budget.md).
+
 ### Plots
 
 `magnitude_plot(frfr, which="G", dB=False, ...)` returns the `Axes`. `which` is `"G"`, `"H"`, `"E"`, a sequence of those, or `"all"`. An unknown letter raises `ValueError`. The docstring mentions a figure in the return; the method returns the axes only.
