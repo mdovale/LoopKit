@@ -1,12 +1,12 @@
 # Vector fitting
 
-`loopkit.vectfit3` is a Python port of Gustavsen's Fast Relaxed Vector Fitting. `vectfit` fits a rational model to samples of `F(s)`.
+`loopkit.vectfit3` fits a rational model to samples of `F(s)` by relaxed vector fitting. `vectfit` relocates a starting pole set once and, unless skipped, solves for the residues.
 
 ```python
 from loopkit.vectfit3 import opts, vectfit
 ```
 
-The module docstring credits the MATLAB original (Bjørn Gustavsen, SINTEF) and the Python transcription by Sebastian Loaiza Elejalde. The algorithm references are in that docstring.
+The implementation follows B. Gustavsen and A. Semlyen, "Rational approximation of frequency domain responses by Vector Fitting", IEEE Trans. Power Delivery, vol. 14, no. 3, 1999, with the relaxed non-triviality condition of B. Gustavsen, "Improving the pole relocating properties of vector fitting", IEEE Trans. Power Delivery, vol. 21, no. 3, 2006.
 
 ## Goal
 
@@ -60,7 +60,7 @@ A successful call returns `(SER, poles, rmserr, fit)`.
 
 `spy2=True` calls `vectfitPlot`, which opens a Matplotlib figure. For a headless run, pass a copy of `opts` with `spy1`, `spy2`, and `errplot` set to `False`.
 
-If `s[0] == 0`, a starting pole of 0 is replaced so the first sample is not a division by zero. The function also rewrites arrays in place. Pass copies if you still need the originals.
+If `s[0] == 0`, a starting pole of 0 is replaced so the first sample is not a division by zero. Input arrays are copied before the fit.
 
 The fit is meant to be called again with the returned poles as the next start. One call is one relocation.
 
@@ -95,3 +95,4 @@ print(sorted(SER))
 ## Key files
 
 - `loopkit/vectfit3.py`
+- `tests/test_vectfit.py`
