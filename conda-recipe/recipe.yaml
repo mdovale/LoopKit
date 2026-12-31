@@ -1,0 +1,65 @@
+schema_version: 1
+
+context:
+  version: "1.1.0"
+
+package:
+  name: loopkit
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/l/loopkit/loopkit-${{ version }}.tar.gz
+  # PLACEHOLDER: 1.1.0 is not on PyPI yet (latest published sdist is 1.0.1).
+  # Replace this value with the SHA256 of loopkit-1.1.0.tar.gz from
+  # https://pypi.org/project/loopkit/#files before submitting to staged-recipes.
+  sha256: 0000000000000000000000000000000000000000000000000000000000000000
+
+build:
+  noarch: python
+  number: 0
+  script: ${{ PYTHON }} -m pip install . -vv
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - pip
+    - setuptools >=69
+    - wheel
+  run:
+    - python >=${{ python_min }}
+    - numpy
+    - scipy
+    - matplotlib-base
+    - tqdm
+    - control
+    - sympy
+    - joblib
+
+tests:
+  - python:
+      imports:
+        - loopkit
+        - loopkit.loop
+        - loopkit.loops
+        - loopkit.components
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+      pip_check: true
+
+about:
+  homepage: https://github.com/mdovale/LoopKit
+  repository: https://github.com/mdovale/LoopKit
+  documentation: https://mdovale.github.io/LoopKit/
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: A Python library for modeling, analyzing, and simulating feedback control loops.
+  description: |
+    LoopKit models, analyzes, and simulates feedback control loops for scientific
+    and engineering applications such as laser locking, electronics, and precision
+    instrumentation. Block diagrams need the optional diagram extra and pytikz,
+    which is not packaged on conda-forge.
+
+extra:
+  recipe-maintainers:
+    - mdovale
