@@ -37,12 +37,15 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from loopkit.dimension import Dimension
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
 
 UnitLike = Union[Dimension, str, None]
 
@@ -240,8 +243,7 @@ class NoiseBudget:
     Each source keeps its own optional ``sps``. Propagation currently evaluates
     the loop on ``f`` and requires every source grid to match ``f``. A later
     multi-rate path can resample a source whose ``sps`` differs from the
-    observation node. Plot and table methods can sit on this class and read
-    ``contributions()`` and ``total_asd()``.
+    observation node. ``plot()`` draws each contribution and the total.
     """
 
     def __init__(
@@ -287,6 +289,63 @@ class NoiseBudget:
         contrib = self.contributions()
         stacked = np.vstack([contrib[name] for name in contrib])
         return np.sqrt(np.sum(stacked * stacked, axis=0))
+
+    def plot(
+        self,
+        ax: Optional[Any] = None,
+        *,
+        figsize: tuple[float, float] = (5.0, 4.0),
+        title: Optional[str] = None,
+        legend: bool = True,
+    ) -> Axes:
+        """Plot each source contribution and the quadrature total.
+
+        The axes are log-log. Each line is labelled with the source name, and
+        the total is labelled ``total``. The y-axis label carries the
+        observation-point unit and the ``1/sqrt(Hz)`` factor of an amplitude
+        spectral density.
+
+        Parameters
+        ----------
+        ax : matplotlib.axes.Axes, optional
+            Axes to draw on. ``None`` creates a new figure.
+        figsize : tuple of float, optional
+            Figure size used when ``ax`` is omitted. Default is ``(5, 4)``.
+        title : str, optional
+            Axes title. ``None`` names the observation node.
+        legend : bool, optional
+            Draw a legend. Default is True.
+
+        Returns
+        -------
+        matplotlib.axes.Axes
+            The axes that hold the plot.
+        """
+        import matplotlib.pyplot as plt
+
+        from loopkit.plots import default_rc
+
+        contrib = self.contributions()
+        total = self.total_asd()
+        unit_text = self.unit.unit_string()
+        asd_unit = f"{unit_text}/sqrt(Hz)" if unit_text else "1/sqrt(Hz)"
+
+        with plt.rc_context(default_rc):
+            if ax is None:
+                _fig, ax = plt.subplots(figsize=figsize)
+            for name, asd in contrib.items():
+                ax.loglog(self.f, asd, label=name)
+            ax.loglog(self.f, total, label="total")
+            ax.set_xlabel("Frequency (Hz)")
+            ax.set_ylabel(f"ASD ({asd_unit})")
+            if title is None:
+                node = self.observe if self.observe is not None else "error"
+                title = f"Noise budget at {node}"
+            ax.set_title(title)
+            if legend:
+                ax.legend()
+            ax.grid(True, which="both")
+        return ax
 
     def contributions(self) -> Dict[str, NDArray[np.floating]]:
         """Return each source ASD after propagation to the observation point.
