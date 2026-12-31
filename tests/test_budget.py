@@ -235,3 +235,29 @@ def test_empty_budget_contributions_raise():
     budget = NoiseBudget(_demo_loop(), f=F, observe="PD")
     with pytest.raises(ValueError, match="no sources"):
         budget.contributions()
+
+
+def test_independent_sources_add_in_quadrature():
+    """The total ASD is the root-sum-square of the per-source contributions."""
+    loop = _demo_loop()
+    asd_laser = np.full(F.shape, 3e-3)
+    asd_sensor = np.full(F.shape, 4e-3)
+    budget = NoiseBudget(loop, f=F, observe="PD", output="closed")
+    budget.add(NoiseSource("laser frequency", F, asd_laser, inject="Plant", unit="Hz"))
+    budget.add(NoiseSource("sensor noise", F, asd_sensor, inject="PD", unit="Hz"))
+    contrib = budget.contributions()
+    expected = np.sqrt(
+        contrib["laser frequency"] ** 2 + contrib["sensor noise"] ** 2
+    )
+    np.testing.assert_allclose(budget.total_asd(), expected)
+    assert budget.unit == Dimension(["Hz"])
+
+
+def test_single_source_total_equals_its_contribution():
+    """With one source the quadrature total is that source's contribution."""
+    loop = _demo_loop()
+    budget = NoiseBudget(loop, f=F, observe="PD", output="closed")
+    budget.add(NoiseSource("laser frequency", F, ASD, inject="Plant", unit="Hz"))
+    np.testing.assert_allclose(
+        budget.total_asd(), budget.contributions()["laser frequency"]
+    )

@@ -278,6 +278,16 @@ class NoiseBudget:
             )
         self.sources.append(source)
 
+    def total_asd(self) -> NDArray[np.floating]:
+        """Return the quadrature sum of independent source contributions.
+
+        ``total[k] = sqrt(sum_i contrib_i[k]**2)``. The result has the same
+        length as ``f`` and the observation-point unit of the contributions.
+        """
+        contrib = self.contributions()
+        stacked = np.vstack([contrib[name] for name in contrib])
+        return np.sqrt(np.sum(stacked * stacked, axis=0))
+
     def contributions(self) -> Dict[str, NDArray[np.floating]]:
         """Return each source ASD after propagation to the observation point.
 
