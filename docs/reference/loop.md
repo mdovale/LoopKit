@@ -33,6 +33,8 @@ LOOP(sps, component_list=None, name="Loop")
 
 `Gf(f)` is the product of each component's `TF(f)`. `Hf(f)` is `G/(1+G)`. `Ef(f)` is `1/(1+G)`. Those callables go through `tf_series`, so a component whose `TF` was replaced (extrapolation, a rate transition) is what the product uses. `Gc.TE` is the product of the polynomials and can disagree with `Gf` when a component's callable is not its polynomial.
 
+When a component has no rational transfer function, such as an [`FRDComponent`](frd.md), `Gc.TE` is `None`. `Hc` and `Ec` are then frequency-domain blocks driven by `Hf` and `Ef`. `noise_propagation_t` raises `ValueError` on that path. Frequency-domain products still run at the frequencies each component can evaluate.
+
 `mag`, `mag_dB`, `phase`, `phase_deg`, and the unwrapped variants are the open-loop `Gf` response. Phase without the `_deg` suffix is in radians.
 
 ### Editing the chain

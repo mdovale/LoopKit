@@ -25,6 +25,7 @@ nav:
   - Reference:
       - Overview: reference/index.md
       - Component: reference/component.md
+      - Frequency-response data: reference/frd.md
       - Loop: reference/loop.md
       - Filters: reference/filters.md
       - Controllers: reference/controllers.md

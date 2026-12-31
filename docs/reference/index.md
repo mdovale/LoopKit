@@ -49,6 +49,7 @@ Open-loop `G` is the product of the components in insertion order. There is no s
 | Area | Note | Module |
 |------|------|--------|
 | Transfer-function block | [component.md](component.md) | `loopkit/component.py` |
+| Measured frequency response | [frd.md](frd.md) | `loopkit/components/frd.py` |
 | Loop graph, Bode, noise | [loop.md](loop.md) | `loopkit/loop.py` |
 | IIR low-pass and SOS filters | [filters.md](filters.md) | `loopkit/components/filters.py` |
 | PI, PII, Moku PID | [controllers.md](controllers.md) | `loopkit/components/controllers.py` |
