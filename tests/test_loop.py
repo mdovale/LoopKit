@@ -481,6 +481,58 @@ class TestLOOPNoisePropagation:
         )
         np.testing.assert_allclose(from_pd[0], omitted[0])
 
+    def test_omitted_from_works_without_pd_node(
+        self, loop_two_components, frequency_array
+    ):
+        """A loop with no PD node can omit _from and start at the first component."""
+        asd = np.ones_like(frequency_array) * 0.1
+        omitted = loop_two_components.noise_propagation_asd(
+            frequency_array, asd, _to="I"
+        )
+        explicit = loop_two_components.noise_propagation_asd(
+            frequency_array, asd, _from="G", _to="I"
+        )
+        np.testing.assert_allclose(omitted[0], explicit[0])
+        np.testing.assert_allclose(omitted[2]["mag"], explicit[2]["mag"])
+
+        n = 32
+        tau = np.arange(n) / SPS
+        noise = np.ones(n)
+        omitted_t = loop_two_components.noise_propagation_t(
+            tau, noise, _to="I"
+        )
+        explicit_t = loop_two_components.noise_propagation_t(
+            tau, noise, _from="G", _to="I"
+        )
+        np.testing.assert_allclose(omitted_t[0], explicit_t[0])
+
+    def test_omitted_from_uses_first_component_when_pd_is_later(
+        self, frequency_array
+    ):
+        """When PD is not first, omitting _from follows the first component."""
+        plant = Component("Plant", SPS, nume=[1.0], deno=[1.0])
+        sensor = Component("PD", SPS, nume=[2.0], deno=[1.0])
+        loop = LOOP(SPS, [plant, sensor], name="PlantFirst")
+        asd = np.ones_like(frequency_array) * 0.1
+        omitted = loop.noise_propagation_asd(
+            frequency_array, asd, _to="PD"
+        )
+        from_plant = loop.noise_propagation_asd(
+            frequency_array, asd, _from="Plant", _to="PD"
+        )
+        from_pd = loop.noise_propagation_asd(
+            frequency_array, asd, _from="PD", _to="PD"
+        )
+        np.testing.assert_allclose(omitted[0], from_plant[0])
+        assert not np.allclose(omitted[0], from_pd[0])
+
+    def test_omitted_from_on_empty_loop_raises(self, frequency_array):
+        """Omitting _from on an empty loop raises ValueError."""
+        loop = LOOP(SPS)
+        asd = np.ones_like(frequency_array) * 0.1
+        with pytest.raises(ValueError, match="at least one component"):
+            loop.noise_propagation_asd(frequency_array, asd)
+
 
 # -----------------------------------------------------------------------------
 # Plotting tests (smoke tests - just ensure they run)
