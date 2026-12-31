@@ -81,7 +81,7 @@ def main():
         json.dump(PARAMS, f, indent=2)
 
     print(f"Golden file written to {golden_dir}/")
-    print(f"  pll_golden.npz: frfr, Gf, Hf, Ef, ugf, phase_margin, tf_pd_to_lpf, tf_pd_closed")
+    print("  pll_golden.npz: frfr, Gf, Hf, Ef, ugf, phase_margin, tf_pd_to_lpf, tf_pd_closed")
     print(f"  pll_golden_params.json: {PARAMS}")
     print(f"  ugf = {ugf:.6e} Hz, phase_margin = {phase_margin:.4f} deg")
 

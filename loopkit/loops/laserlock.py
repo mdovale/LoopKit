@@ -530,7 +530,6 @@ class MultiRateLaserLock(LOOP):
         # Multi-rate: components have different sps; control.series fails.
         # Build Gc as a Component with custom TF that multiplies each component's TF.
         # Use a placeholder TE for compatibility; actual response from tf_series.
-        import control
         placeholder = control.tf([1.0], [1.0], 1 / self.sps)
         self.Gc = Component("G", self.sps, tf=placeholder, unit=Dimension(dimensionless=True))
         self.Gc.TF = partial(self._multirate_tf, mode=None)

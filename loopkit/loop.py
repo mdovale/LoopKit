@@ -35,9 +35,7 @@
 #
 from __future__ import annotations
 
-import base64
 import copy
-import html
 import itertools
 import logging
 import warnings
@@ -532,10 +530,10 @@ arrow/.style={->, >=latex}
             code.append(f"\\node [sum, below=1cm of {safe_name}] (sum{safe_name}) {{+}};")
             code += [
                 f"\\coordinate (fwd1) at ($({safe_name}.east) + (5mm, 0)$);",
-                f"\\coordinate (fwd2) at ($(fwd1) + (0, -1mm)$);",
+                "\\coordinate (fwd2) at ($(fwd1) + (0, -1mm)$);",
                 f"\\draw [arrow] ({safe_name}.east) -- (fwd1) -- (fwd2) |- (sum{safe_name}.east);",
                 f"\\coordinate (back1) at ($({safe_name}.west) + (-5mm, 0)$);",
-                f"\\coordinate (back2) at ($(back1) + (0, -1mm)$);",
+                "\\coordinate (back2) at ($(back1) + (0, -1mm)$);",
                 f"\\draw [<-, >=latex] ({safe_name}.west) -| (back1) -- (back2) |- (sum{safe_name}.west) node[midway, left]{{{self.name}}};"
             ]
             pic._append(tikz.Raw('\n'.join(code)))
