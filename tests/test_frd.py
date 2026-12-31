@@ -204,7 +204,7 @@ class TestFRDComponentEvaluation:
         plant = FRDComponent("Plant", sps=SPS, f=f, response=response, interp=None)
         with pytest.raises(ValueError, match="not samples"):
             plant.TF(f=np.array([1.0, 15.0, 100.0]))
-        with pytest.raises(ValueError, match="interp='log'"):
+        with pytest.raises(ValueError, match="Extrapolation is off"):
             plant.TF(f=np.array([0.5]))
 
     def test_bode_and_bode_plot_at_samples(self):
@@ -426,7 +426,7 @@ class TestFRDLogInterpolation:
         plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
         with pytest.raises(ValueError, match="outside that band"):
             plant.TF(f=np.array([0.5]))
-        with pytest.raises(ValueError, match="outside that band"):
+        with pytest.raises(ValueError, match="Extrapolation is off"):
             plant.TF(f=np.array([2.0e3]))
 
     def test_rejects_unknown_interp(self):
@@ -442,3 +442,110 @@ class TestFRDLogInterpolation:
         copied = copy.deepcopy(plant)
         assert copied.interp == "log"
         np.testing.assert_allclose(copied.TF(f=3.0), plant.TF(f=3.0))
+
+
+def _integrator_samples(f):
+    """Analytic integrator response 1/(j 2π f) at `f`."""
+    return 1.0 / (1j * 2.0 * np.pi * np.asarray(f, dtype=float))
+
+
+class TestFRDPowerExtrapolation:
+    """Tests for power-law extrapolation outside the measured band."""
+
+    def test_exact_samples_still_return_exactly(self):
+        """Extrapolation does not change the stored sample values."""
+        f = np.array([10.0, 100.0, 1.0e3])
+        response = _integrator_samples(f)
+        plant = FRDComponent(
+            "Plant",
+            sps=SPS,
+            f=f,
+            response=response,
+            interp="log",
+            extrapolate="power",
+            power=-1.0,
+        )
+        np.testing.assert_array_equal(plant.TF(f=f), response)
+        assert plant.TF(f=f[1]) == response[1]
+
+    def test_extrapolates_an_integrator_below_and_above_the_band(self):
+        """A power=-1 tail continues 1/(j 2π f) outside the samples."""
+        f = np.array([10.0, 100.0, 1.0e3])
+        plant = FRDComponent(
+            "Plant",
+            sps=SPS,
+            f=f,
+            response=_integrator_samples(f),
+            interp="log",
+            extrapolate="power",
+            power=-1.0,
+        )
+        query = np.array([1.0, 5.0, 2.0e3, 1.0e4])
+        np.testing.assert_allclose(
+            plant.TF(f=query),
+            _integrator_samples(query),
+            rtol=1e-12,
+            atol=0.0,
+        )
+
+    def test_extrapolation_off_raises_outside_the_band(self):
+        """Without extrapolate='power', an out-of-band query raises ValueError."""
+        f, response = _samples()
+        plant = FRDComponent(
+            "Plant", sps=SPS, f=f, response=response, interp="log", extrapolate=None
+        )
+        with pytest.raises(ValueError, match="Extrapolation is off"):
+            plant.TF(f=0.5)
+        with pytest.raises(ValueError, match="extrapolate='power'"):
+            plant.TF(f=2.0e3)
+
+    def test_loop_evaluates_outside_the_measured_band(self):
+        """A LOOP with an extrapolated FRD accepts a grid beyond the samples."""
+        f = np.array([10.0, 100.0, 1.0e3])
+        plant = FRDComponent(
+            "Plant",
+            sps=SPS,
+            f=f,
+            response=_integrator_samples(f),
+            interp="log",
+            extrapolate="power",
+            power=-1.0,
+        )
+        ctrl = PIControllerComponent(
+            "Controller", sps=SPS, Kp=2.0, Ki=0.3, gain_scale="linear"
+        )
+        loop = LOOP(SPS, [plant, ctrl])
+        query = np.geomspace(1.0, 1.0e4, 11)
+        g = loop.Gf(f=query)
+        expected = plant.TF(f=query) * ctrl.TF(f=query)
+        np.testing.assert_allclose(g, expected)
+        np.testing.assert_allclose(loop.Hf(f=query), expected / (1.0 + expected))
+        np.testing.assert_allclose(loop.Ef(f=query), 1.0 / (1.0 + expected))
+
+    def test_rejects_unknown_extrapolate(self):
+        """extrapolate must be 'power' or None."""
+        f, response = _samples()
+        with pytest.raises(ValueError, match="extrapolate must be"):
+            FRDComponent(
+                "Plant",
+                sps=SPS,
+                f=f,
+                response=response,
+                extrapolate="linear",
+            )
+
+    def test_deepcopy_keeps_extrapolate_and_power(self):
+        """A deep copy keeps the extrapolation mode and the power."""
+        f = np.array([10.0, 100.0, 1.0e3])
+        plant = FRDComponent(
+            "Plant",
+            sps=SPS,
+            f=f,
+            response=_integrator_samples(f),
+            extrapolate="power",
+            power=-1.0,
+        )
+        copied = copy.deepcopy(plant)
+        assert copied.extrapolate == "power"
+        assert copied.power == -1.0
+        np.testing.assert_allclose(copied.TF(f=1.0), plant.TF(f=1.0))

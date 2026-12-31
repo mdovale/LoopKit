@@ -38,8 +38,13 @@ from numpy.typing import ArrayLike, NDArray
 
 from loopkit.component import Component
 from loopkit.dimension import Dimension
+from loopkit.loopmath import tf_power_extrapolate
 
-from ._validation import _validate_positive, _validate_str_non_empty
+from ._validation import (
+    _validate_numeric,
+    _validate_positive,
+    _validate_str_non_empty,
+)
 
 
 def _as_1d_array(name: str, value: ArrayLike) -> NDArray[Any]:
@@ -124,6 +129,23 @@ def _validate_interp(interp: Optional[str]) -> Optional[str]:
     raise ValueError(f"interp must be 'log' or None, got {interp!r}")
 
 
+def _validate_extrapolate(extrapolate: Optional[str]) -> Optional[str]:
+    """Return the extrapolation mode, or None when the band is closed."""
+    if extrapolate is None or extrapolate is False:
+        return None
+    if extrapolate == "power":
+        return "power"
+    raise ValueError(f"extrapolate must be 'power' or None, got {extrapolate!r}")
+
+
+def _validate_power(power: float) -> float:
+    """Return a finite power-law exponent."""
+    value = _validate_numeric("power", power)
+    if not np.isfinite(value):
+        raise ValueError(f"power must be finite, got {value}")
+    return value
+
+
 def _frequency_preview(values: NDArray[np.floating[Any]]) -> str:
     """Format a short list of frequencies for an error message."""
     preview = ", ".join(f"{value:.6g}" for value in values[:5])
@@ -181,6 +203,63 @@ def interpolate_frd_log(
     return mag_query * np.exp(1j * phase_query)
 
 
+def _power_law_side(
+    f_query: NDArray[np.floating[Any]],
+    f_edge: float,
+    h_edge: complex,
+    power: float,
+    side: str,
+) -> NDArray[np.complexfloating[Any, Any]]:
+    """Evaluate `tf_power_extrapolate` on one side of a band edge."""
+    f_grid = np.unique(np.concatenate([np.atleast_1d(f_query), [f_edge]]))
+    h_grid = np.full(f_grid.shape, h_edge, dtype=complex)
+    h_ext = tf_power_extrapolate(
+        f_grid,
+        h_grid,
+        f_trans=f_edge,
+        power=power,
+        side=side,
+    )
+    index = np.searchsorted(f_grid, f_query)
+    return h_ext[index]
+
+
+def extrapolate_frd_power(
+    component: FRDComponent,
+    f_query: NDArray[np.floating[Any]],
+) -> NDArray[np.complexfloating[Any, Any]]:
+    """
+    Continue an FRD outside its measured band with a power law.
+
+    The low-frequency tail is anchored on the first sample. The
+    high-frequency tail is anchored on the last sample. Both tails use
+    `tf_power_extrapolate`.
+    """
+    f_query = np.asarray(f_query, dtype=float)
+    values = np.empty(f_query.shape, dtype=complex)
+    f_min = float(component.f[0])
+    f_max = float(component.f[-1])
+    below = f_query < f_min
+    above = f_query > f_max
+    if np.any(below):
+        values[below] = _power_law_side(
+            f_query[below],
+            f_min,
+            complex(component.response[0]),
+            component.power,
+            "left",
+        )
+    if np.any(above):
+        values[above] = _power_law_side(
+            f_query[above],
+            f_max,
+            complex(component.response[-1]),
+            component.power,
+            "right",
+        )
+    return values
+
+
 def evaluate_frd(
     f: ArrayLike,
     component: FRDComponent,
@@ -190,7 +269,8 @@ def evaluate_frd(
 
     Exact sample frequencies return the stored complex values. Other
     frequencies inside the measured band are interpolated when
-    `component.interp` is `"log"`.
+    `component.interp` is `"log"`. Frequencies outside the band follow a
+    power law when `component.extrapolate` is `"power"`.
 
     Parameters
     ----------
@@ -208,7 +288,7 @@ def evaluate_frd(
     ------
     ValueError
         If a query frequency is not a sample and interpolation is off, or
-        if a query lies outside the measured band.
+        if a query lies outside the measured band and extrapolation is off.
     """
     try:
         query = np.asarray(f, dtype=float)
@@ -230,14 +310,6 @@ def evaluate_frd(
     missing = ~matched
     if np.any(missing):
         unmatched = flat[missing]
-        if component.interp != "log":
-            raise ValueError(
-                f"FRDComponent {component.name!r} is defined only at its sample "
-                f"frequencies. {unmatched.size} requested frequency(ies) are not "
-                f"samples, including {_frequency_preview(unmatched)}. "
-                "Pass interp='log' to interpolate between samples, or pass "
-                "frequencies that appear in `f`."
-            )
         if not np.all(unmatched > 0.0):
             raise ValueError("f must contain only positive frequencies")
 
@@ -245,17 +317,37 @@ def evaluate_frd(
         f_max = float(component.f[-1])
         inside = (unmatched >= f_min) & (unmatched <= f_max)
         outside = ~inside
-        if np.any(outside):
-            raise ValueError(
-                f"FRDComponent {component.name!r} is measured from {f_min:.6g} Hz "
-                f"to {f_max:.6g} Hz. {int(np.count_nonzero(outside))} requested "
-                f"frequency(ies) lie outside that band, including "
-                f"{_frequency_preview(unmatched[outside])}. Frequencies outside "
-                "the measured band are not defined."
+        missing_index = np.flatnonzero(missing)
+
+        if np.any(inside):
+            if component.interp != "log":
+                interior = unmatched[inside]
+                raise ValueError(
+                    f"FRDComponent {component.name!r} is defined only at its "
+                    f"sample frequencies. {interior.size} requested "
+                    f"frequency(ies) are not samples, including "
+                    f"{_frequency_preview(interior)}. Pass interp='log' to "
+                    "interpolate between samples, or pass frequencies that "
+                    "appear in `f`."
+                )
+            values[missing_index[inside]] = interpolate_frd_log(
+                component.f, component.response, unmatched[inside]
             )
-        values[missing] = interpolate_frd_log(
-            component.f, component.response, unmatched
-        )
+
+        if np.any(outside):
+            exterior = unmatched[outside]
+            if component.extrapolate != "power":
+                raise ValueError(
+                    f"FRDComponent {component.name!r} is measured from "
+                    f"{f_min:.6g} Hz to {f_max:.6g} Hz. {exterior.size} "
+                    f"requested frequency(ies) lie outside that band, including "
+                    f"{_frequency_preview(exterior)}. Extrapolation is off; "
+                    "pass extrapolate='power' to continue the response with a "
+                    "power law, or query frequencies inside the measured band."
+                )
+            values[missing_index[outside]] = extrapolate_frd_power(
+                component, exterior
+            )
 
     if scalar:
         return values[0]
@@ -283,6 +375,12 @@ class FRDComponent(Component):
         Interpolation mode. `"log"` (the default) interpolates magnitude
         and unwrapped phase against log frequency. `None` keeps sample-only
         lookup.
+    extrapolate : {"power"} or None, optional
+        Extrapolation mode. `None` (the default) raises `ValueError` for a
+        query outside the measured band. `"power"` continues the response
+        with `a * (1j * 2π f)**power`.
+    power : float, optional
+        Power-law exponent used when `extrapolate="power"`. Defaults to -2.
 
     Attributes
     ----------
@@ -292,6 +390,10 @@ class FRDComponent(Component):
         Complex response at `f`.
     interp : {"log"} or None
         Interpolation mode used by `TF`.
+    extrapolate : {"power"} or None
+        Extrapolation mode used by `TF`.
+    power : float
+        Power-law exponent used outside the measured band.
     TE : None
         An FRD has no rational python-control transfer function.
     """
@@ -304,6 +406,8 @@ class FRDComponent(Component):
         response: ArrayLike,
         unit: Optional[Dimension] = None,
         interp: Optional[str] = "log",
+        extrapolate: Optional[str] = None,
+        power: float = -2.0,
     ) -> None:
         name_s = _validate_str_non_empty("name", name)
         sps_f = _validate_positive("sps", sps)
@@ -314,6 +418,8 @@ class FRDComponent(Component):
 
         f_hz, h = validate_frd_arrays(f, response)
         interp_s = _validate_interp(interp)
+        extrapolate_s = _validate_extrapolate(extrapolate)
+        power_f = _validate_power(power)
 
         self.name = name_s
         self.sps = sps_f
@@ -321,6 +427,8 @@ class FRDComponent(Component):
         self.f = f_hz
         self.response = h
         self.interp = interp_s
+        self.extrapolate = extrapolate_s
+        self.power = power_f
         self.nume = None
         self.deno = None
         self.TE = None
@@ -353,6 +461,8 @@ class FRDComponent(Component):
             response=self.response,
             unit=self.unit,
             interp=self.interp,
+            extrapolate=self.extrapolate,
+            power=self.power,
         )
         if getattr(self, "_loop", None) is not None:
             new_obj._loop = self._loop
