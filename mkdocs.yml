@@ -1,5 +1,5 @@
 site_name: LoopKit
-site_description: A Python library for modeling, analyzing, and simulating feedback control loops.
+site_description: LoopKit control loops — a Python library for modeling, analyzing, and simulating feedback control loops.
 site_url: https://mdovale.github.io/LoopKit/
 repo_url: https://github.com/mdovale/LoopKit
 repo_name: mdovale/LoopKit

@@ -1,4 +1,4 @@
-# LoopKit
+# LoopKit control loops
 
 LoopKit models a feedback loop as an ordered chain of discrete-time components. The open-loop gain `G` is the product of those components. With unity feedback, the closed-loop gain is `H = G / (1 + G)` and the error response is `E = 1 / (1 + G)`. Frequency arrays are in hertz. Sample rates are in hertz. A call such as `loop.Gf(f)` returns one complex sample per frequency.
 
