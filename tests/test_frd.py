@@ -1,5 +1,7 @@
 """Unit tests for FRDComponent construction, validation, and evaluation."""
 
+import copy
+
 import numpy as np
 import pytest
 
@@ -196,13 +198,13 @@ class TestFRDComponentEvaluation:
         query = f[[0, 2]]
         np.testing.assert_array_equal(plant.TF(f=query), response[[0, 2]])
 
-    def test_tf_rejects_frequencies_that_are_not_samples(self):
-        """A query frequency that is not a sample raises ValueError."""
+    def test_tf_rejects_frequencies_that_are_not_samples_when_interp_is_off(self):
+        """With interp=None, a query frequency that is not a sample raises."""
         f, response = _samples()
-        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response, interp=None)
         with pytest.raises(ValueError, match="not samples"):
             plant.TF(f=np.array([1.0, 15.0, 100.0]))
-        with pytest.raises(ValueError, match="Interpolation"):
+        with pytest.raises(ValueError, match="interp='log'"):
             plant.TF(f=np.array([0.5]))
 
     def test_bode_and_bode_plot_at_samples(self):
@@ -254,12 +256,16 @@ class TestFRDLoopProducts:
         nyquist_ax = loop.nyquist_plot(f, which="G")
         assert nyquist_ax is not None
 
-    def test_loop_rejects_off_sample_frequencies(self):
-        """LOOP products raise when a query frequency is not an FRD sample."""
-        loop, f, _, _, _ = self._loop()
-        query = np.array([f[0], 0.5 * (f[0] + f[1])])
-        with pytest.raises(ValueError, match="not samples"):
-            loop.Gf(f=query)
+    def test_loop_evaluates_on_an_arbitrary_in_band_grid(self):
+        """A LOOP with an FRD interpolates onto a grid that is not the samples."""
+        loop, f, _, plant, ctrl = self._loop()
+        query = np.geomspace(f[0], f[-1], 9)
+        g = loop.Gf(f=query)
+        expected = plant.TF(f=query) * ctrl.TF(f=query)
+        np.testing.assert_allclose(g, expected)
+        np.testing.assert_allclose(loop.Hf(f=query), expected / (1.0 + expected))
+        np.testing.assert_allclose(loop.Ef(f=query), 1.0 / (1.0 + expected))
+        assert g.shape == query.shape
 
     def test_series_product_with_rational_component(self):
         """Multiplying an FRD by a rational component stays frequency-only."""
@@ -370,3 +376,69 @@ class TestFRDAgainstAnalyticComponent:
         np.testing.assert_allclose(
             loop_frd.Ef(f=f), loop_analytic.Ef(f=f), rtol=0.0, atol=0.0
         )
+
+
+class TestFRDLogInterpolation:
+    """Tests for log-frequency interpolation of magnitude and phase."""
+
+    def test_exact_samples_still_return_exactly(self):
+        """Queries at the stored frequencies return the stored samples."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response, interp="log")
+        np.testing.assert_array_equal(plant.TF(f=f), response)
+        np.testing.assert_array_equal(plant.TF(f=f[::-1]), response[::-1])
+        assert plant.TF(f=f[2]) == response[2]
+
+    def test_interpolates_log_magnitude_and_unwrapped_phase(self):
+        """A log-frequency midpoint is the geometric mean of magnitude and phase."""
+        f = np.array([1.0, 100.0])
+        mag = np.array([1.0, 0.01])
+        phase = np.deg2rad(np.array([170.0, -170.0]))
+        response = mag * np.exp(1j * phase)
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response, interp="log")
+
+        h_mid = plant.TF(f=10.0)
+        expected_mag = 0.1
+        expected_phase = np.deg2rad(180.0)
+        np.testing.assert_allclose(np.abs(h_mid), expected_mag, rtol=1e-12, atol=0.0)
+        np.testing.assert_allclose(
+            np.unwrap([phase[0], np.angle(h_mid)])[1],
+            expected_phase,
+            rtol=0.0,
+            atol=1e-12,
+        )
+
+    def test_interpolates_a_mixed_query_in_stored_order(self):
+        """Exact samples and interior frequencies can be requested together."""
+        f = np.array([1.0, 10.0, 100.0])
+        response = np.array([1.0 + 0.0j, 0.5 - 0.5j, 0.1 - 0.1j])
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        query = np.array([100.0, np.sqrt(10.0), 1.0])
+        values = plant.TF(f=query)
+        np.testing.assert_array_equal(values[0], response[2])
+        np.testing.assert_array_equal(values[2], response[0])
+        interior = plant.TF(f=np.sqrt(10.0))
+        np.testing.assert_allclose(values[1], interior)
+
+    def test_out_of_band_query_raises_when_extrapolation_is_off(self):
+        """A frequency outside the measured band raises ValueError."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        with pytest.raises(ValueError, match="outside that band"):
+            plant.TF(f=np.array([0.5]))
+        with pytest.raises(ValueError, match="outside that band"):
+            plant.TF(f=np.array([2.0e3]))
+
+    def test_rejects_unknown_interp(self):
+        """interp must be 'log' or None."""
+        f, response = _samples()
+        with pytest.raises(ValueError, match="interp must be"):
+            FRDComponent("Plant", sps=SPS, f=f, response=response, interp="linear")
+
+    def test_deepcopy_keeps_interp(self):
+        """A deep copy keeps the interpolation mode."""
+        f, response = _samples()
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response, interp="log")
+        copied = copy.deepcopy(plant)
+        assert copied.interp == "log"
+        np.testing.assert_allclose(copied.TF(f=3.0), plant.TF(f=3.0))
