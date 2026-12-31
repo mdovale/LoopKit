@@ -37,7 +37,7 @@
 
 from __future__ import annotations
 
-from typing import Optional, Union
+from typing import Any, List, Optional, Union
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -181,4 +181,116 @@ class NoiseSource:
         return (
             f"NoiseSource({self.name!r}, inject={self.inject!r}, "
             f"unit={unit!r}, n={self.f.size})"
+        )
+
+
+_OUTPUTS = ("closed", "open")
+
+
+def _loop_nodes(loop: Any) -> List[str]:
+    components = getattr(loop, "components_dict", None)
+    if not isinstance(components, dict):
+        raise ValueError("loop must provide a components_dict of named nodes")
+    return list(components)
+
+
+def _require_node(loop: Any, name: Optional[str], field: str) -> Optional[str]:
+    if name is None:
+        return None
+    node = _validate_name(name, field)
+    nodes = _loop_nodes(loop)
+    if node not in nodes:
+        raise ValueError(f"unknown {field} point: {node!r}")
+    return node
+
+
+def _grids_match(left: NDArray[np.floating], right: NDArray[np.floating]) -> bool:
+    return left.shape == right.shape and np.array_equal(left, right)
+
+
+class NoiseBudget:
+    """Collect independent noise sources and evaluate them at one loop node.
+
+    Parameters
+    ----------
+    loop : LOOP
+        Loop whose named components are the injection and observation nodes.
+        The loop must already contain those components. ``update()`` is called
+        when the closed-loop responses are still unset.
+    f : array_like
+        Frequency grid in hertz used for every contribution.
+    observe : str or None
+        Observation node. The path runs from each injection point up to, but
+        not including, this node, matching ``LOOP.noise_propagation_asd``.
+        ``None`` leaves the stop node unset, which applies the closed-loop
+        error response when ``output="closed"``.
+    output : {"closed", "open"}, optional
+        ``"closed"`` multiplies by the error response ``E``. ``"open"`` uses
+        the open path only. Default is ``"closed"``.
+
+    Attributes
+    ----------
+    loop, f, observe, output
+        Constructor arguments after validation.
+    sources : list of NoiseSource
+        Sources in the order they were added.
+
+    Notes
+    -----
+    Each source keeps its own optional ``sps``. Propagation currently evaluates
+    the loop on ``f`` and requires every source grid to match ``f``. A later
+    multi-rate path can resample a source whose ``sps`` differs from the
+    observation node. Plot and table methods can sit on this class and read
+    ``contributions()`` and ``total_asd()``.
+    """
+
+    def __init__(
+        self,
+        loop: Any,
+        f: ArrayLike,
+        observe: Optional[str],
+        output: str = "closed",
+    ) -> None:
+        _loop_nodes(loop)
+        if output not in _OUTPUTS:
+            raise ValueError(
+                f"output must be 'closed' or 'open', got {output!r}"
+            )
+        self.loop = loop
+        self.f = _validate_frequency(f)
+        self.observe = _require_node(loop, observe, "observation")
+        self.output = output
+        self.sources: List[NoiseSource] = []
+        self._ensure_loop_ready()
+
+    def add(self, source: NoiseSource) -> None:
+        """Add one source. Unknown injection points raise ``ValueError``."""
+        if not isinstance(source, NoiseSource):
+            raise ValueError(
+                f"source must be a NoiseSource, got {type(source).__name__}"
+            )
+        if any(existing.name == source.name for existing in self.sources):
+            raise ValueError(f"source {source.name!r} is already in the budget")
+        _require_node(self.loop, source.inject, "injection")
+        if not _grids_match(source.f, self.f):
+            raise ValueError(
+                f"source {source.name!r} frequency grid does not match the budget grid"
+            )
+        self.sources.append(source)
+
+    def _ensure_loop_ready(self) -> None:
+        if getattr(self.loop, "Gf", None) is None:
+            update = getattr(self.loop, "update", None)
+            if not callable(update):
+                raise ValueError("loop must be updated before building a noise budget")
+            if not self.loop.components_dict:
+                raise ValueError(
+                    "noise budget requires at least one component in the loop"
+                )
+            update()
+
+    def __repr__(self) -> str:
+        return (
+            f"NoiseBudget(observe={self.observe!r}, output={self.output!r}, "
+            f"n_sources={len(self.sources)})"
         )
