@@ -99,7 +99,9 @@ import numpy as np
 from loopkit.components import MokuPIDController, PIControllerComponent
 
 sps = 78e6
-pi = PIControllerComponent("PI", sps, Kp=3, Ki=1)  # linear gains 8 and 2
+pi = PIControllerComponent(
+    "PI", sps, Kp=3, Ki=1, gain_scale="log2"
+)  # linear gains 8 and 2
 print(pi.Kp, pi.Ki)
 
 f = np.logspace(0, 5, 1000)

@@ -48,7 +48,9 @@ sensor = Component(
 
 p_log2 = lm.db_to_log2_gain(15)  # 15 dB as a log2 exponent
 i_log2 = lm.gain_for_crossover_frequency(p_log2, sps, 1e5, kind="I")
-controller = PIControllerComponent("Controller", sps=sps, Kp=p_log2, Ki=i_log2)
+controller = PIControllerComponent(
+    "Controller", sps=sps, Kp=p_log2, Ki=i_log2, gain_scale="log2"
+)
 
 loop = LOOP(sps, [plant, sensor, controller], name="My Loop")
 ugf, margin = lm.get_margin(
