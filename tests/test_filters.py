@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from scipy.signal import sosfreqz
 
 from loopkit.component import Component
 from loopkit.components import (
@@ -315,3 +316,93 @@ class TestQuantizeSos:
         assert error.max_phase_deg > 0.0
         assert error.frequencies.size == error.mag_db.size
         assert error.frequencies.size == error.phase_deg.size
+
+
+def _round_nearest_away(values, fractional_bits):
+    """Independent nearest rounding, half away from zero."""
+    scale = 2 ** fractional_bits
+    scaled = np.asarray(values, dtype=float) * scale
+    codes = np.copysign(np.floor(np.abs(scaled) + 0.5), scaled)
+    return codes / scale
+
+
+def _sos_response(sos, frequencies, sps, input_scale=1.0, output_scale=1.0):
+    """Frequency response from scipy sosfreqz, with LoopKit SOS scaling."""
+    section = np.asarray(sos, dtype=float)[:6].reshape(1, 6)
+    _, response = sosfreqz(section, worN=frequencies, fs=sps)
+    return response * float(input_scale) * float(output_scale)
+
+
+class TestQuantizedResponseReference:
+    """Quantized and float SOS responses against scipy.signal.sosfreqz."""
+
+    @pytest.mark.parametrize("word_length", [8, 10, 12, 16, 24, 32])
+    def test_quantized_and_float_responses_match_sosfreqz(self, word_length):
+        """LoopKit responses match sosfreqz on independently rounded taps."""
+        fractional_bits = _frac_bits_for_range4(word_length)
+        frequencies = np.geomspace(SPS * 1e-5, 0.45 * SPS, 128)
+        input_scale = 2**-24
+        output_scale = 2**-14
+
+        sos_q = _round_nearest_away(SOS_FLOAT, fractional_bits)
+        np.testing.assert_array_equal(
+            quantize_sos(SOS_FLOAT, word_length, fractional_bits),
+            sos_q,
+        )
+
+        float_ref = _sos_response(
+            SOS_FLOAT, frequencies, SPS, input_scale, output_scale
+        )
+        quant_ref = _sos_response(
+            sos_q, frequencies, SPS, input_scale, output_scale
+        )
+
+        float_filt = IIRFilterComponent.from_sos(
+            "float",
+            SPS,
+            SOS_FLOAT,
+            input_scale=input_scale,
+            output_scale=output_scale,
+        )
+        quant_filt = IIRFilterComponent.from_quantized_sos(
+            "quant",
+            SPS,
+            SOS_FLOAT,
+            word_length,
+            fractional_bits,
+            input_scale=input_scale,
+            output_scale=output_scale,
+        )
+
+        float_h = np.asarray(float_filt.TF(f=frequencies))
+        quant_h = np.asarray(quant_filt.TF(f=frequencies))
+        np.testing.assert_allclose(float_h, float_ref, rtol=1e-9, atol=1e-16)
+        np.testing.assert_allclose(quant_h, quant_ref, rtol=1e-9, atol=1e-16)
+
+        error = sos_quantization_error(
+            SOS_FLOAT,
+            SPS,
+            word_length,
+            fractional_bits,
+            frequencies=frequencies,
+            input_scale=input_scale,
+            output_scale=output_scale,
+        )
+        mag_f = np.abs(float_ref)
+        mag_q = np.abs(quant_ref)
+        positive = (mag_f > 0.0) & (mag_q > 0.0)
+        mag_db = np.abs(
+            20.0 * np.log10(mag_q[positive]) - 20.0 * np.log10(mag_f[positive])
+        )
+        phase_deg = np.abs(np.angle(quant_ref * np.conj(float_ref), deg=True))
+        assert error.max_mag_db == pytest.approx(float(np.max(mag_db)), rel=1e-9)
+        assert error.max_phase_deg == pytest.approx(
+            float(np.max(phase_deg)), rel=1e-9
+        )
+
+        if word_length >= 32:
+            assert error.max_mag_db < 1e-6
+            assert error.max_phase_deg < 1e-4
+        else:
+            assert error.max_mag_db > 0.0
+            assert error.max_phase_deg > 0.0
