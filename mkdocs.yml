@@ -4,6 +4,8 @@ site_url: https://mdovale.github.io/LoopKit/
 repo_url: https://github.com/mdovale/LoopKit
 repo_name: mdovale/LoopKit
 docs_dir: docs
+exclude_docs: |
+  notes/
 theme:
   name: material
   features:
