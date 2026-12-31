@@ -1,6 +1,7 @@
 """Unit tests for loopkit controller components."""
 
 import copy
+import inspect
 import warnings
 
 import numpy as np
@@ -197,6 +198,62 @@ class TestGainScaleDefault:
         assert copied.gain_scale == "linear"
         assert copied.Kp == pytest.approx(pi.Kp)
         assert copied.Ki == pytest.approx(pi.Ki)
+
+    def test_constructor_defaults_are_linear(self):
+        for cls in (
+            PIControllerComponent,
+            DoubleIntegratorComponent,
+            PIIControllerComponent,
+        ):
+            default = inspect.signature(cls.__init__).parameters["gain_scale"]
+            assert default.default == "linear"
+
+    def test_omitted_gain_scale_matches_explicit_linear(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            pi = PIControllerComponent("PI", sps=SPS, Kp=5000, Ki=4000)
+            ii = DoubleIntegratorComponent(
+                "II", SPS, Ki=8.0, Kii=2.0, extrapolate=(False, 1e2)
+            )
+            pii = PIIControllerComponent("PII", SPS, Kp=8.0, Ki=2.0, Kii=1.0)
+        assert _gain_scale_warnings(caught) == []
+        pi_linear = PIControllerComponent(
+            "PI", sps=SPS, Kp=5000, Ki=4000, gain_scale="linear"
+        )
+        ii_linear = DoubleIntegratorComponent(
+            "II", SPS, Ki=8.0, Kii=2.0, extrapolate=(False, 1e2),
+            gain_scale="linear",
+        )
+        pii_linear = PIIControllerComponent(
+            "PII", SPS, Kp=8.0, Ki=2.0, Kii=1.0, gain_scale="linear"
+        )
+        assert pi.gain_scale == "linear"
+        assert ii.gain_scale == "linear"
+        assert pii.gain_scale == "linear"
+        np.testing.assert_array_almost_equal(pi.nume, pi_linear.nume)
+        np.testing.assert_array_almost_equal(pi.deno, pi_linear.deno)
+        np.testing.assert_array_almost_equal(ii.nume, ii_linear.nume)
+        np.testing.assert_array_almost_equal(ii.deno, ii_linear.deno)
+        np.testing.assert_array_almost_equal(pii.nume, pii_linear.nume)
+        np.testing.assert_array_almost_equal(pii.deno, pii_linear.deno)
+
+    def test_omitted_gain_scale_setter_accepts_linear_values(self):
+        pi = PIControllerComponent("PI", sps=SPS, Kp=100, Ki=50)
+        pi.Kp = 200
+        pi.Ki = 100
+        assert pi.Kp == pytest.approx(200.0)
+        assert pi.Ki == pytest.approx(100.0)
+
+    def test_deepcopy_preserves_explicit_log2(self):
+        pi = PIControllerComponent(
+            "PI", sps=SPS, Kp=4, Ki=2, gain_scale="log2"
+        )
+        copied = copy.deepcopy(pi)
+        assert copied.gain_scale == "log2"
+        assert copied.Kp == pytest.approx(16.0)
+        assert copied.Ki == pytest.approx(4.0)
+        np.testing.assert_array_almost_equal(pi.nume, copied.nume)
+        np.testing.assert_array_almost_equal(pi.deno, copied.deno)
 
     def test_builtin_loops_do_not_warn_about_gain_scale(self):
         with warnings.catch_warnings(record=True) as caught:
