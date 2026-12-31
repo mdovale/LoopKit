@@ -12,7 +12,7 @@ asks for that format on new packages.
 - Package name: `loopkit`
 - Build type: `noarch: python`
 - Source: the PyPI sdist
-- Version in this draft: `1.1.0`
+- Version in this draft: `2.0.0`
 - License: `BSD-3-Clause`, with `license_file: LICENSE`
 - Maintainer: `mdovale`
 
@@ -46,15 +46,15 @@ The tests import `loopkit` and the main subpackages, then run `pip check`, on
 
 ## SHA256 placeholder
 
-`1.1.0` is not on PyPI yet. The latest published sdist is `1.0.1`. The recipe
+`2.0.0` is not on PyPI yet. The latest published sdist is `1.0.1`. The recipe
 therefore carries a placeholder hash:
 
 ```
 sha256: 0000000000000000000000000000000000000000000000000000000000000000
 ```
 
-After `loopkit 1.1.0` is published, replace that value with the SHA256 of
-`loopkit-1.1.0.tar.gz` from https://pypi.org/project/loopkit/#files, and delete
+After `loopkit 2.0.0` is published, replace that value with the SHA256 of
+`loopkit-2.0.0.tar.gz` from https://pypi.org/project/loopkit/#files, and delete
 the placeholder comments.
 
 ## Build from this checkout
@@ -71,11 +71,10 @@ mkdir -p /tmp/loopkit-recipe /tmp/loopkit-conda-out
 python3 - <<'PY'
 from pathlib import Path
 src = Path("conda-recipe/recipe.yaml").read_text()
-src = src.replace('version: "1.1.0"', 'version: "2.0.0.dev0"', 1)
 old = '''source:
   url: https://files.pythonhosted.org/packages/source/l/loopkit/loopkit-${{ version }}.tar.gz
-  # PLACEHOLDER: 1.1.0 is not on PyPI yet (latest published sdist is 1.0.1).
-  # Replace this value with the SHA256 of loopkit-1.1.0.tar.gz from
+  # PLACEHOLDER: 2.0.0 is not on PyPI yet (latest published sdist is 1.0.1).
+  # Replace this value with the SHA256 of loopkit-2.0.0.tar.gz from
   # https://pypi.org/project/loopkit/#files before submitting to staged-recipes.
   sha256: 0000000000000000000000000000000000000000000000000000000000000000
 '''
@@ -87,8 +86,8 @@ PY
 rattler-build build --recipe /tmp/loopkit-recipe/recipe.yaml -c conda-forge --variant python_min=3.11 --output-dir /tmp/loopkit-conda-out
 ```
 
-If `pyproject.toml` no longer says `2.0.0.dev0`, put that version in the
-replacement above.
+If `pyproject.toml` no longer says `2.0.0`, set `context.version` in the
+copied recipe to that version.
 
 ### Local build result
 
@@ -118,7 +117,7 @@ That copy reported `is in fine form`.
 
 ## Submit to staged-recipes
 
-Wait until `loopkit 1.1.0` is on PyPI and the SHA256 in `recipe.yaml` is the
+Wait until `loopkit 2.0.0` is on PyPI and the SHA256 in `recipe.yaml` is the
 real hash of that sdist.
 
 1. Fork https://github.com/conda-forge/staged-recipes and clone the fork.
@@ -130,7 +129,7 @@ real hash of that sdist.
    cp /path/to/LoopKit/conda-recipe/recipe.yaml recipes/loopkit/recipe.yaml
    ```
 
-4. Confirm `context.version` is `1.1.0` and `sha256` matches the PyPI sdist.
+4. Confirm `context.version` is `2.0.0` and `sha256` matches the PyPI sdist.
    Remove the placeholder comments once the hash is real.
 5. Build locally, using the same `python_min` variant as above, after restoring
    the PyPI `url` and `sha256` in the copy you are about to submit. The
@@ -151,6 +150,8 @@ staged-recipes.
 
 ## Bump for 2.0.0
 
+This draft recipe already targets `2.0.0`. After the first conda-forge
+package exists, a later 2.0.0 rebuild on the feedstock uses these steps.
 When LoopKit 2.0.0 is on PyPI:
 
 1. In the feedstock recipe, set `context.version` to `2.0.0`.
