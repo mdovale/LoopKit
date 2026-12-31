@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+__version__ = "2.0.0"
+
 import importlib
 import importlib.abc
 import importlib.machinery

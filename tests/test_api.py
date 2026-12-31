@@ -55,6 +55,11 @@ PUBLIC_EXPORTS = [
 ]
 
 
+def test_package_version_is_2_0_0():
+    """loopkit.__version__ is the 2.0.0 release string."""
+    assert loopkit.__version__ == "2.0.0"
+
+
 def test_component_and_loop_import_from_package():
     """from loopkit import Component, LOOP works and matches the submodules."""
     from loopkit import Component, LOOP
