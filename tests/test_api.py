@@ -45,6 +45,7 @@ PUBLIC_EXPORTS = [
     "ActuatorComponent",
     "ImplicitAccumulatorComponent",
     "LeadLagComponent",
+    "FRDComponent",
 ]
 
 
