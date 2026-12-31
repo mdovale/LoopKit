@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from loopkit.component import Component
-from loopkit.components import FRDComponent, PIControllerComponent
+from loopkit.components import FRDComponent, PIControllerComponent, RationalFit
 from loopkit.dimension import Dimension
 from loopkit.loop import LOOP
 
@@ -610,4 +610,28 @@ class TestFRDInterpolationAndExtrapolationError:
         assert extrap_rel < extrap_rel_tol
         np.testing.assert_array_equal(
             extrapolated.TF(f=f_band), extrapolated.response
+        )
+
+
+class TestFRDToRational:
+    """Tests for fitting a rational model to FRD samples."""
+
+    def test_returns_component_and_fit_error(self):
+        """to_rational returns a rational Component and the sample error."""
+        f = np.geomspace(10.0, 1.0e5, 80)
+        s = 1j * 2.0 * np.pi * f
+        response = 1.0 / (1.0 + s / (2.0 * np.pi * 1.0e3))
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        fit = plant.to_rational(order=6)
+        assert isinstance(fit, RationalFit)
+        assert isinstance(fit.component, Component)
+        assert fit.component.TE is not None
+        assert fit.component.nume is not None
+        assert fit.component.deno is not None
+        assert fit.rms_error >= 0.0
+        assert fit.max_rel_error >= 0.0
+        fitted = fit.component.TF(f=f)
+        delta = fitted - response
+        np.testing.assert_allclose(
+            fit.rms_error, float(np.sqrt(np.mean(np.abs(delta) ** 2)))
         )
