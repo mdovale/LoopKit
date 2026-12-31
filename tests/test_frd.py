@@ -635,3 +635,47 @@ class TestFRDToRational:
         np.testing.assert_allclose(
             fit.rms_error, float(np.sqrt(np.mean(np.abs(delta) ** 2)))
         )
+
+    def test_recover_known_rational_response(self):
+        """Poles, residues, and the response of a known model are recovered."""
+        poles_true = np.array([-5.0, -100.0 + 500.0j, -100.0 - 500.0j])
+        residues_true = np.array([2.0, 30.0 + 40.0j, 30.0 - 40.0j])
+        d_true = 0.5
+        f = np.geomspace(1.0, 1.0e4, 120)
+        s = 1j * 2.0 * np.pi * f
+        response = d_true + np.sum(
+            residues_true[:, None] / (s - poles_true[:, None]),
+            axis=0,
+        )
+        plant = FRDComponent("Plant", sps=SPS, f=f, response=response)
+        fit = plant.to_rational(order=6)
+        fitted = np.asarray(fit.component.TF(f=f), dtype=complex)
+        rel = np.abs(fitted - response) / np.abs(response)
+        max_rel = float(np.max(rel))
+        rms_rel = float(np.sqrt(np.mean(rel ** 2)))
+        print(f"rational fit max rel error: {max_rel:.6e}")
+        print(f"rational fit rms rel error: {rms_rel:.6e}")
+        print(f"rational fit rms abs error: {fit.rms_error:.6e}")
+        print(f"rational fit reported max rel error: {fit.max_rel_error:.6e}")
+
+        pole_tol = 1e-6
+        residue_tol = 1e-6
+        response_rtol = 1e-6
+        recovered_poles = np.sort_complex(fit.component._fit_poles)
+        expected_poles = np.sort_complex(poles_true)
+        np.testing.assert_allclose(
+            recovered_poles, expected_poles, rtol=pole_tol, atol=pole_tol
+        )
+        recovered_residues = []
+        for pole in poles_true:
+            index = int(np.argmin(np.abs(fit.component._fit_poles - pole)))
+            recovered_residues.append(fit.component._fit_residues[index])
+        np.testing.assert_allclose(
+            recovered_residues,
+            residues_true,
+            rtol=residue_tol,
+            atol=residue_tol,
+        )
+        np.testing.assert_allclose(fitted, response, rtol=response_rtol, atol=1e-8)
+        assert max_rel < response_rtol
+        assert fit.max_rel_error < response_rtol
