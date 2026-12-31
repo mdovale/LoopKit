@@ -343,16 +343,23 @@ class TestAddTransferFunction:
     def test_simple_sum(self):
         """Sum of two TFs without extrapolation."""
         f = np.array([1.0, 10.0, 100.0])
-        tf1 = lambda freq: np.ones_like(freq, dtype=complex)
-        tf2 = lambda freq: 2.0 * np.ones_like(freq, dtype=complex)
+        def tf1(freq):
+            return np.ones_like(freq, dtype=complex)
+
+        def tf2(freq):
+            return 2.0 * np.ones_like(freq, dtype=complex)
         result = add_transfer_function(f, tf1, tf2, extrapolate=False)
         np.testing.assert_allclose(result, 3.0)
 
     def test_with_extrapolation(self):
         """Sum with extrapolation runs without error."""
         f = np.logspace(-2, 2, 50)
-        tf1 = lambda freq: 1.0 / (1 + 1j * freq / 10)
-        tf2 = lambda freq: 0.5 / (1 + 1j * freq / 5)
+        def tf1(freq):
+            return 1.0 / (1 + 1j * freq / 10)
+
+        def tf2(freq):
+            return 0.5 / (1 + 1j * freq / 5)
+
         result = add_transfer_function(
             f, tf1, tf2, extrapolate=True, f_trans=0.1, power=-2
         )
@@ -371,16 +378,23 @@ class TestMulTransferFunction:
     def test_simple_product(self):
         """Product of two TFs without extrapolation."""
         f = np.array([1.0, 10.0, 100.0])
-        tf1 = lambda freq: 2.0 * np.ones_like(freq, dtype=complex)
-        tf2 = lambda freq: 3.0 * np.ones_like(freq, dtype=complex)
+        def tf1(freq):
+            return 2.0 * np.ones_like(freq, dtype=complex)
+
+        def tf2(freq):
+            return 3.0 * np.ones_like(freq, dtype=complex)
         result = mul_transfer_function(f, tf1, tf2, extrapolate=False)
         np.testing.assert_allclose(result, 6.0)
 
     def test_with_extrapolation(self):
         """Product with extrapolation runs without error."""
         f = np.logspace(-2, 2, 50)
-        tf1 = lambda freq: 1.0 / (1 + 1j * freq / 10)
-        tf2 = lambda freq: 1.0 / (1 + 1j * freq / 5)
+        def tf1(freq):
+            return 1.0 / (1 + 1j * freq / 10)
+
+        def tf2(freq):
+            return 1.0 / (1 + 1j * freq / 5)
+
         result = mul_transfer_function(
             f, tf1, tf2, extrapolate=True, f_trans=0.1, power=-2
         )

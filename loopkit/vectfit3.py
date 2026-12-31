@@ -195,7 +195,6 @@ def vectfitPlot(F,fit,s,opts, initialState=False, titleLabel="Vector Fitting Res
          - May display the phase angle plot of F and fit samples if enabled
     """
     # Importing plots and graphs module:
-    import matplotlib as mpl
     import matplotlib.pyplot as plt
     from loopkit.plots import default_rc
     with plt.rc_context(default_rc):
@@ -217,7 +216,8 @@ def vectfitPlot(F,fit,s,opts, initialState=False, titleLabel="Vector Fitting Res
             for i in range(F.shape[0]):
                 logError[i]=np.log10(np.abs(F[i]-fit[i])/np.max(np.abs(F[i])))
                 error=logError[i].max()
-                if error>maxError: maxError=error
+                if error > maxError:
+                    maxError = error
             maxLabel=ax1[1].plot(freq,logError.T,color='r',linewidth=1.2)
             maxError=(10**maxError)*100
             maxLabel[0].set(label="Max fitting error = "+str(maxError)+"%")
@@ -376,7 +376,8 @@ def flat2full(SER):
         Df=np.zeros((Ny,Ny), dtype=np.float64)
         Ef=np.zeros((Ny,Ny), dtype=np.float64)
         #filling data in full matrixes
-        coli=0; k=0 #column and element indicators
+        coli = 0
+        k = 0  # column and element indicators
         for ind in range(0,Ny*n,n):
             endf=ind+n
             Af[ind:endf,ind:endf]=A
@@ -404,7 +405,8 @@ def flat2full(SER):
         Ef=np.zeros((Ny,Ny), dtype=np.float64)
         # Saving new full matrixes in SER:
         #filling data in full matrixes
-        coli=0; k=0 #column and element indicators
+        coli = 0
+        k = 0  # column and element indicators
         for ind in range(0,Ny*n,n):
             endf=ind+n
             Af[ind:endf,ind:endf]=A
@@ -522,7 +524,8 @@ def vectfit(F,s,poles,weights,opts=opts, graphsTitle="Vector Fitting Results"):
         print("vecfit() not lunched due to and entry error!")
         return False
     # If no error is found the algorithm computation proceeds
-    TOLlow=1e-18; TOLhigh=1e18; # vectfit3 tolerances
+    TOLlow = 1e-18
+    TOLhigh = 1e18  # vectfit3 tolerances
     # Initial poles configuration
     if s[0]==0:
         if poles[0]==0 and poles[1]!=0:

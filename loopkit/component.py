@@ -137,7 +137,7 @@ class Component:
 
         elif isinstance(tf, str):
             import sympy as sp
-            from sympy import symbols, Poly, sympify, Symbol, together, fraction, simplify
+            from sympy import Poly, Symbol
             from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application
             tf_clean = normalize_tf_string(tf, debug=False)
 
