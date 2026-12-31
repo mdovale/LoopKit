@@ -1,14 +1,15 @@
 # LoopKit reference
 
-These notes describe the behavior in `loopkit/` and the tests that lock it. `import loopkit` does not export the classes. Import them from the submodule you need:
+These notes describe the behavior in `loopkit/` and the tests that lock it. The public classes are available from the package and from their submodules:
 
 ```python
-from loopkit.component import Component
-from loopkit.loop import LOOP
+from loopkit import Component, LOOP
 from loopkit.components import PIControllerComponent
 from loopkit.loops import PLL, LaserLock, MultiRateLaserLock, MokuLaserLock, NPROLaserLock
 import loopkit.loopmath as lm
 ```
+
+The 1.1 deprecation warnings and their replacements are listed in [Deprecations](../deprecations.md).
 
 `import loopkit` also installs the old module paths `loopkit.pll`, `loopkit.mokulaserlock`, and `loopkit.nprolaserlock`. Those names are the modules under `loopkit.loops`.
 

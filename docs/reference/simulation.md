@@ -63,7 +63,7 @@ One property, run with `n_jobs=1`. An empty name, a missing property, or empty `
 old_parameter_sweep_1d(loop, frfr, noise, comp, sweep, space, tf_from, tf_to, isTF=True)
 ```
 
-Deprecated. Calling it warns `DeprecationWarning`. It mutates a deep copy, sweeps `component.properties[sweep]`, and returns `(ugf, margin, rms, asd)` with `asd` shaped `(len(frfr), len(space))`. Missing component or property names raise `ValueError`. Prefer `parameter_sweep_1d`.
+Deprecated and scheduled for removal. Calling it warns `DeprecationWarning` and tells you to use `parameter_sweep_1d`. It mutates a deep copy, sweeps `component.properties[sweep]`, and returns `(ugf, margin, rms, asd)` with `asd` shaped `(len(frfr), len(space))`. Missing component or property names raise `ValueError`. See [Deprecations](../deprecations.md).
 
 ### loop_crossover_optimizer
 

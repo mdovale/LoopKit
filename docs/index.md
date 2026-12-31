@@ -64,6 +64,6 @@ print(f"Phase margin = {margin:.4f} deg")
 
 ## Reference
 
-The [reference](reference/index.md) records each public constructor, what the arguments mean, what shape comes back, and which errors the code raises.
+The [reference](reference/index.md) records each public constructor, what the arguments mean, what shape comes back, and which errors the code raises. The [deprecations](deprecations.md) page lists the 1.1 warnings and the replacement for each one.
 
 [Repository](https://github.com/mdovale/LoopKit) · [PyPI](https://pypi.org/project/loopkit/)

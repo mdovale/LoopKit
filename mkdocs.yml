@@ -20,6 +20,7 @@ markdown_extensions:
   - pymdownx.superfences
 nav:
   - Home: index.md
+  - Deprecations: deprecations.md
   - Reference:
       - Overview: reference/index.md
       - Component: reference/component.md

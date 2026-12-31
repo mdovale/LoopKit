@@ -146,7 +146,7 @@ Temperature order: `Fpll`, `Fgain1`, `Fctrl1`, `Fgain2`, `Fctrl2`, `Kdac`, `temp
 
 Shared component objects are copied across the two loops through callbacks, and `Gf` is rebuilt when either side changes.
 
-`noise_propagation_asd(f, asd, unit=None, ...)` multiplies `asd` by `|1 / (1 + Gf(f))|`. The return is `(asd_prop, unit, bode, rms)`. `unit` defaults to dimensionless and is returned unchanged. `bode["phase"]` is in radians. `rms` integrates over `(0, inf)`. The arguments `_from`, `_to`, `view`, and `isTF` are accepted and ignored.
+`noise_propagation_asd(f, asd, unit=None, ...)` multiplies `asd` by `|1 / (1 + Gf(f))|`. The return is `(asd_prop, unit, bode, rms)`. `unit` defaults to dimensionless and is returned unchanged. `bode["phase"]` is in radians. `rms` integrates over `(0, inf)`. The arguments `_from`, `_to`, `view`, and `isTF` are accepted and ignored. Passing `_from` or `_to` raises `DeprecationWarning`; LoopKit 2.0 will honor those path arguments. See [Deprecations](../deprecations.md).
 
 ## Example
 

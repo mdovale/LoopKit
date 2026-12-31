@@ -67,7 +67,7 @@ LOOP(sps, component_list=None, name="Loop")
 - `bode` is `{"f", "mag", "phase"}` with `phase` in radians
 - `rms` is `integral_rms(f, asd_prop, [0, inf])`
 
-`_from` defaults to `"PD"`, so a loop without that name raises `ValueError` until you pass a real start name. `isTF=True` is the path above. `isTF=False` unpacks `Component.bode` as three values, which that method does not return. Leave `isTF` at its default.
+Omitting `_from` still starts at `"PD"` and raises `DeprecationWarning`. A loop without that name raises `ValueError` until you pass a real start name. LoopKit 2.0 will start at the first component. See [Deprecations](../deprecations.md). `isTF=True` is the path above. `isTF=False` unpacks `Component.bode` as three values, which that method does not return. Leave `isTF` at its default.
 
 `noise_propagation_t(tau, noise, unit=None, _from="PD", _to=None, view=False)` runs `control.forced_response` on the closed path's `TE`. `tau` is time in seconds. The return is `(noise_prop, unit_prop)`.
 
