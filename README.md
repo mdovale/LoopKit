@@ -14,7 +14,7 @@ A Python library for modeling, analyzing, and simulating feedback control loops,
 `loopkit` provides an object-oriented framework for building and analyzing a feedback loop as an ordered chain of signal-processing components with unity feedback. It supports:
 
 - Modular design of control systems using Python classes and NumPy/Scipy tools
-- Construction of linear time-invariant (LTI) models via symbolic transfer functions or tabulated data
+- Construction of linear time-invariant (LTI) models from a string expression, a scalar gain, a python-control transfer function, or numerator and denominator coefficients
 - Frequency-domain and time-domain simulation of system behavior
 - Visualization and analysis of loop stability, gain, noise propagation, and performance
 - Extensibility through subclassing `Component` and `LOOP`
@@ -135,7 +135,7 @@ Documentation: <https://mdovale.github.io/LoopKit/>.
 - Represent the loop as an ordered chain of components with unity feedback
 - Maintain clarity between loop structure and numerical simulation
 - Support rapid prototyping of complex control systems
-- Blend symbolic (transfer function) and numeric (data-driven) components
+- Build each block from a transfer function: a string expression, a scalar, a python-control object, or numerator and denominator coefficients
 
 ---
 
