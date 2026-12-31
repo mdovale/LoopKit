@@ -310,14 +310,11 @@ def old_parameter_sweep_1d(
     """
     [DEPRECATED] Sweep a component parameter and evaluate loop error and performance.
 
-    This function is preserved for legacy use cases but `parameter_sweep_1d` or
-    `parameter_sweep_nd` are recommended for new development.
-
-    This sweep is inefficient and uses an outdated, error-prone API.
+    This function will be removed. Use `parameter_sweep_1d` instead.
     """
     warnings.warn(
-        "`old_parameter_sweep_1d` is deprecated. Use `parameter_sweep_1d` or "
-        "`parameter_sweep_nd` for better performance and a cleaner API.",
+        "old_parameter_sweep_1d is deprecated and will be removed. "
+        "Use parameter_sweep_1d.",
         DeprecationWarning,
         stacklevel=2,
     )
