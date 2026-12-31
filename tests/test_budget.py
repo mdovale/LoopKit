@@ -7,6 +7,7 @@ from loopkit.budget import NoiseBudget, NoiseSource
 from loopkit.component import Component
 from loopkit.dimension import Dimension
 from loopkit.loop import LOOP
+from loopkit.loops import PLL
 
 
 F = np.logspace(-1, 1, 16)
@@ -261,3 +262,44 @@ def test_single_source_total_equals_its_contribution():
     np.testing.assert_allclose(
         budget.total_asd(), budget.contributions()["laser frequency"]
     )
+
+
+def test_single_source_matches_noise_propagation_on_pll_path():
+    """A PLL path from PD to LPF matches LOOP.noise_propagation_asd."""
+    pll = PLL(sps=SPS, Amp=0.5, Cshift=4, Klf=0.5, Kp=2, Ki=3)
+    unit = Dimension(dimensionless=True)
+    expected, expected_unit, _bode, _rms = pll.noise_propagation_asd(
+        F, ASD, unit=unit, _from="PD", _to="LPF"
+    )
+    budget = NoiseBudget(pll, f=F, observe="LPF", output="closed")
+    budget.add(NoiseSource("phase noise", F, ASD, inject="PD"))
+    np.testing.assert_allclose(budget.total_asd(), expected)
+    assert budget.unit == expected_unit
+
+
+def test_single_source_omitted_observe_matches_error_response():
+    """observe=None matches noise_propagation_asd with _to omitted."""
+    loop = _demo_loop()
+    expected, expected_unit, _bode, _rms = loop.noise_propagation_asd(
+        F, ASD, unit=Dimension(["Hz"]), _from="Plant", _to=None
+    )
+    budget = NoiseBudget(loop, f=F, observe=None, output="closed")
+    budget.add(
+        NoiseSource(
+            "laser frequency", F, ASD, inject="Plant", unit=Dimension(["Hz"])
+        )
+    )
+    np.testing.assert_allclose(budget.total_asd(), expected)
+    assert budget.unit == expected_unit
+
+
+def test_single_source_wraparound_path_matches_loop_propagation():
+    """A path that wraps around the component order still matches LOOP."""
+    loop = _demo_loop()
+    expected, expected_unit, _bode, _rms = loop.noise_propagation_asd(
+        F, ASD, unit=Dimension(["Hz"]), _from="PD", _to="Plant"
+    )
+    budget = NoiseBudget(loop, f=F, observe="Plant", output="closed")
+    budget.add(NoiseSource("sensor noise", F, ASD, inject="PD", unit="Hz"))
+    np.testing.assert_allclose(budget.total_asd(), expected)
+    assert budget.unit == expected_unit
