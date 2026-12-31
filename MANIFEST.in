@@ -1,14 +1,14 @@
 # Include top-level metadata
 include LICENSE
 include README.md
+include CHANGELOG.md
 include AUTHORS
 include pyproject.toml
 
 # Ship library source
 graft loopkit
 
-# Ship tests and examples in sdist
-graft examples
+# Ship tests in sdist
 graft tests
 include tests/*.gz
 
