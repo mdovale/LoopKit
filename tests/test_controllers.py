@@ -11,7 +11,7 @@ from loopkit.components import (
     PIControllerComponent,
     PIIControllerComponent,
 )
-from loopkit.loops import NPROLaserLock, PLL
+from loopkit.loops import MultiRateLaserLock, NPROLaserLock, PLL
 
 
 # -----------------------------------------------------------------------------
@@ -48,13 +48,14 @@ class TestPIControllerGainScale:
         np.testing.assert_array_almost_equal(pi.deno, expected_deno)
 
     def test_pi_controller_log2_gains_unchanged(self):
-        """Default gain_scale='log2' preserves existing behavior."""
+        """Explicit gain_scale='log2' preserves the log2 interpretation."""
         # log2(5000) ≈ 12.29, log2(4000) ≈ 11.97
         pi = PIControllerComponent(
             "PI",
             sps=SPS,
             Kp=np.log2(5000),
             Ki=np.log2(4000),
+            gain_scale="log2",
         )
         assert pi.Kp == pytest.approx(5000.0, rel=1e-10)
         assert pi.Ki == pytest.approx(4000.0, rel=1e-10)
@@ -70,7 +71,7 @@ class TestPIControllerGainScale:
             "PI", sps=SPS, Kp=5000, Ki=4000, gain_scale="linear"
         )
         pi_log2 = PIControllerComponent(
-            "PI", sps=SPS, Kp=np.log2(5000), Ki=np.log2(4000)
+            "PI", sps=SPS, Kp=np.log2(5000), Ki=np.log2(4000), gain_scale="log2"
         )
         np.testing.assert_array_almost_equal(pi_linear.nume, pi_log2.nume)
         np.testing.assert_array_almost_equal(pi_linear.deno, pi_log2.deno)
@@ -90,7 +91,10 @@ class TestPIControllerGainScale:
 
     def test_pi_controller_log2_setter(self):
         """Kp/Ki setters with gain_scale='log2' accept log2 exponents."""
-        pi = PIControllerComponent("PI", sps=SPS, Kp=4, Ki=2)  # 2^4=16, 2^2=4
+        # 2^4=16, 2^2=4
+        pi = PIControllerComponent(
+            "PI", sps=SPS, Kp=4, Ki=2, gain_scale="log2"
+        )
         pi.Kp = 5  # 2^5 = 32
         pi.Ki = 3  # 2^3 = 8
         assert pi.Kp == pytest.approx(32.0)
@@ -211,7 +215,7 @@ class TestImplicitGainScaleDeprecation:
             pll = PLL(
                 sps=SPS, Amp=0.5, Cshift=4, Klf=0.5, Kp=2, Ki=3
             )
-            NPROLaserLock(
+            npro = NPROLaserLock(
                 sps=SPS,
                 pll=pll,
                 C1=2,
@@ -231,4 +235,14 @@ class TestImplicitGainScaleDeprecation:
                 Fa_temp=1.0,
                 Nreg1=2,
             )
+            multirate = MultiRateLaserLock(
+                sps_loop=SPS, Amp=0.5, Kp=5000.0, Ki=4000.0
+            )
         assert _gain_scale_warnings(caught) == []
+        assert pll.components_dict["PI"].gain_scale == "log2"
+        assert npro.pzt.components_dict["Fctrl1"].gain_scale == "log2"
+        assert npro.temp.components_dict["Fctrl1"].gain_scale == "log2"
+        assert npro.temp.components_dict["Fctrl2"].gain_scale == "log2"
+        assert multirate.components_dict["PIII"].gain_scale == "linear"
+        assert multirate.components_dict["PIII"].Kp == pytest.approx(5000.0)
+        assert multirate.components_dict["PIII"].Ki == pytest.approx(4000.0)
